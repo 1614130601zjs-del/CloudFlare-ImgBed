@@ -1,16 +1,16 @@
 /*!
- * Ins DIY Studio v4 for CloudFlare-ImgBed (Sanyue-ImgHub)
- * New in v4:
- * - Enforces multi-select (`multiple`) on page file upload inputs (great for mobile browsers)
- * - Auto-captures uploaded image URLs (via XHR/fetch hook + DOM fallback)
- * - Minimalist frosted-glass Batch Copy bar: one-tap copy all (one URL per line by default)
- *   + Multi-select checklist with thumbnails, Select All / Invert, and URL / Markdown / HTML format switch
+ * Ins DIY Studio v5 for CloudFlare-ImgBed (Sanyue-ImgHub)
+ * New in v5:
+ * - Built-in transparent container fix (html/body/#app/#app>div/.upload-home/.el-container/.el-main)
+ *   so custom backgrounds always show cleanly even when dashboard wallpaper is turned off,
+ *   without needing manual CSS overrides on new devices.
+ * - Retains v4 multi-select upload & batch copy (one URL per line by default)
  */
 (function () {
   'use strict';
 
-  if (window.__INS_DIY_STUDIO_VERSION__ === '4.0') return;
-  window.__INS_DIY_STUDIO_VERSION__ = '4.0';
+  if (window.__INS_DIY_STUDIO_VERSION__ === '5.0') return;
+  window.__INS_DIY_STUDIO_VERSION__ = '5.0';
 
   const STORAGE_KEY = 'ins_diy_studio_config_v1';
   const BATCH_SESSION_KEY = 'ins_diy_studio_batch_v4';
@@ -167,7 +167,6 @@
     });
   }
 
-  // Also ensure multiple right before file dialog opens on click
   document.addEventListener(
     'click',
     (e) => {
@@ -238,7 +237,6 @@
     if (window.__INS_DIY_NET_HOOKED__) return;
     window.__INS_DIY_NET_HOOKED__ = true;
 
-    // 1. Hook fetch
     const origFetch = window.fetch;
     if (typeof origFetch === 'function') {
       window.fetch = async function (...args) {
@@ -257,7 +255,6 @@
       };
     }
 
-    // 2. Hook XMLHttpRequest (used by Axios in Sanyue-ImgHub)
     const origOpen = XMLHttpRequest.prototype.open;
     const origSend = XMLHttpRequest.prototype.send;
 
@@ -284,7 +281,6 @@
     };
   }
 
-  // DOM fallback: also pick up any rendered /file/ links inside inputs/textareas
   function scanDomForUploadedLinks() {
     if (isDashboardRoute()) return;
     const originEsc = location.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -578,14 +574,19 @@
         pointer-events: none !important;
       }
 
+      /* Built-in transparent container fix (v5) */
+      html.ins-studio-active,
       html[data-ins-clear-bg="1"],
       body.ins-studio-active,
       body.ins-studio-active [data-ins-clear-bg="1"],
       body.ins-studio-active #app,
-      body.ins-studio-active .upload-home {
+      body.ins-studio-active #app > div,
+      body.ins-studio-active .upload-home,
+      body.ins-studio-active .el-container,
+      body.ins-studio-active .el-main {
         background: transparent !important;
-        background-image: none !important;
         background-color: transparent !important;
+        background-image: none !important;
       }
 
       body.ins-studio-active::before,
@@ -794,6 +795,7 @@
   function applyTheme() {
     ensureLayers();
     const active = shouldApplyTheme();
+    document.documentElement.classList.toggle('ins-studio-active', active);
     document.body.classList.toggle('ins-studio-active', active);
     markOriginalBackgrounds();
     enforceMultiSelectUpload();
@@ -1067,7 +1069,6 @@
           border: 1px solid rgba(148,156,170,0.2); margin-bottom: 8px;
         }
 
-        /* Batch List Item */
         .batch-item {
           display: flex;
           align-items: center;
@@ -1138,7 +1139,7 @@
       <div class="drawer" id="drawer">
         <div class="header">
           <div>
-            <div class="header-title">INS STUDIO <span style="font-size:10px;font-weight:400;color:#8a92a0;">v4</span></div>
+            <div class="header-title">INS STUDIO <span style="font-size:10px;font-weight:400;color:#8a92a0;">v5</span></div>
             <div class="header-sub">多选上传 · 批量复制 · CSS 调试</div>
           </div>
           <button class="close-btn" id="closeBtn" title="收起">×</button>
@@ -1244,7 +1245,6 @@
       toggleBatch(false);
     });
 
-    // Format switch
     shadowRoot.getElementById('formatChips').addEventListener('click', (e) => {
       const btn = e.target.closest('.chip');
       if (!btn) return;
