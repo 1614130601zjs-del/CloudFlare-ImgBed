@@ -1,15 +1,19 @@
 /*!
- * Ins DIY Studio for CloudFlare-ImgBed (Sanyue-ImgHub)
- * Minimalist Frosted-Glass Theme + Live CSS Playground + Background & Collage Studio
- * Pure Vanilla JS + Shadow DOM isolated workbench
+ * Ins DIY Studio v4 for CloudFlare-ImgBed (Sanyue-ImgHub)
+ * New in v4:
+ * - Enforces multi-select (`multiple`) on page file upload inputs (great for mobile browsers)
+ * - Auto-captures uploaded image URLs (via XHR/fetch hook + DOM fallback)
+ * - Minimalist frosted-glass Batch Copy bar: one-tap copy all (one URL per line by default)
+ *   + Multi-select checklist with thumbnails, Select All / Invert, and URL / Markdown / HTML format switch
  */
 (function () {
   'use strict';
 
-  if (window.__INS_DIY_STUDIO_LOADED__) return;
-  window.__INS_DIY_STUDIO_LOADED__ = true;
+  if (window.__INS_DIY_STUDIO_VERSION__ === '4.0') return;
+  window.__INS_DIY_STUDIO_VERSION__ = '4.0';
 
   const STORAGE_KEY = 'ins_diy_studio_config_v1';
+  const BATCH_SESSION_KEY = 'ins_diy_studio_batch_v4';
   const DB_NAME = 'InsDiyStudioDB';
   const DB_STORE = 'assets';
   const DB_VERSION = 1;
@@ -21,10 +25,10 @@
     bgType: 'default', // 'default' | 'local' | 'url'
     bgUrl: '',
     bgBlur: 0,
-    bgMaskOpacity: 22,
+    bgMaskOpacity: 20,
     bgMaskColor: '#f4f5f7',
     cardBlur: 22,
-    cardOpacity: 74,
+    cardOpacity: 76,
     cardRadius: 24,
     cardMaxWidth: 520,
     hideLogo: true,
@@ -32,7 +36,7 @@
     monochromeIcons: true,
     customTitle: '',
     customCss: '',
-    stickers: [] // [{ id, x, y, width, rotate, opacity, radius }]
+    stickers: []
   };
 
   let config = loadConfig();
@@ -40,9 +44,16 @@
   let stickerUrls = new Map();
   let editStickersMode = false;
   let panelOpen = false;
-  let activeTab = 'preset'; // 'preset' | 'bg' | 'css' | 'collage'
+  let batchOpen = false;
+  let activeTab = 'preset';
+  let observer = null;
+  let scanTimer = null;
 
-  // ==================== IndexedDB Helper ====================
+  // Batch uploaded links state: [{ id, url, name, selected }]
+  let batchItems = loadBatchItems();
+  let copyFormat = 'url'; // 'url' | 'md' | 'html'
+
+  // ==================== IndexedDB ====================
   function openDB() {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -87,7 +98,7 @@
     });
   }
 
-  // ==================== Config Persistence ====================
+  // ==================== Config & Batch Persistence ====================
   function loadConfig() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -106,12 +117,27 @@
   function saveConfig() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+    } catch (e) {}
+  }
+
+  function loadBatchItems() {
+    try {
+      const raw = sessionStorage.getItem(BATCH_SESSION_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
     } catch (e) {
-      console.warn('[Ins DIY Studio] 保存配置失败:', e);
+      return [];
     }
   }
 
-  // ==================== Route Detection ====================
+  function saveBatchItems() {
+    try {
+      sessionStorage.setItem(BATCH_SESSION_KEY, JSON.stringify(batchItems.slice(0, 200)));
+    } catch (e) {}
+  }
+
+  // ==================== Route Check ====================
   function isDashboardRoute() {
     const p = (location.pathname + location.hash).toLowerCase();
     return (
@@ -129,7 +155,254 @@
     return true;
   }
 
-  // ==================== Background & Collage Layers ====================
+  // ==================== Feature 1: Multi-Select File Upload Enforcer ====================
+  function enforceMultiSelectUpload() {
+    if (isDashboardRoute()) return;
+    document.querySelectorAll('input[type="file"]').forEach((inp) => {
+      if (inp.closest('#ins-diy-studio-host')) return;
+      if (!inp.multiple) {
+        inp.multiple = true;
+        inp.setAttribute('multiple', 'multiple');
+      }
+    });
+  }
+
+  // Also ensure multiple right before file dialog opens on click
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (isDashboardRoute()) return;
+      const target = e.target;
+      if (target && target.closest && !target.closest('#ins-diy-studio-host')) {
+        enforceMultiSelectUpload();
+      }
+    },
+    true
+  );
+
+  // ==================== Feature 2: Upload Response Interceptor for Batch Copy ====================
+  function normalizeUploadedUrl(raw) {
+    if (!raw || typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (trimmed.startsWith('/')) return location.origin + trimmed;
+    return location.origin + '/' + trimmed;
+  }
+
+  function extractUrlsFromPayload(data) {
+    const urls = [];
+    if (!data) return urls;
+
+    const visit = (item) => {
+      if (!item) return;
+      if (Array.isArray(item)) {
+        item.forEach(visit);
+      } else if (typeof item === 'object') {
+        const candidate = item.src || item.url || item.link || (item.data && (item.data.src || item.data.url));
+        if (typeof candidate === 'string' && (candidate.includes('/file/') || /^https?:\/\//i.test(candidate))) {
+          const full = normalizeUploadedUrl(candidate);
+          if (full) urls.push(full);
+        } else if (Array.isArray(item.data)) {
+          visit(item.data);
+        }
+      }
+    };
+
+    visit(data);
+    return urls;
+  }
+
+  function addBatchUrls(urls) {
+    if (!urls || !urls.length) return;
+    let added = 0;
+    urls.forEach((url) => {
+      if (!url) return;
+      if (batchItems.some((item) => item.url === url)) return;
+      const name = decodeURIComponent(url.split('/').pop() || 'image').split('?')[0];
+      batchItems.push({
+        id: String(Date.now()) + '_' + Math.random().toString(36).slice(2, 7),
+        url,
+        name,
+        selected: true
+      });
+      added++;
+    });
+    if (added > 0) {
+      saveBatchItems();
+      updateBatchUI();
+    }
+  }
+
+  function hookUploadNetwork() {
+    if (window.__INS_DIY_NET_HOOKED__) return;
+    window.__INS_DIY_NET_HOOKED__ = true;
+
+    // 1. Hook fetch
+    const origFetch = window.fetch;
+    if (typeof origFetch === 'function') {
+      window.fetch = async function (...args) {
+        const res = await origFetch.apply(this, args);
+        try {
+          const reqUrl = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+          if (reqUrl.includes('/upload') && res.ok) {
+            const clone = res.clone();
+            clone
+              .json()
+              .then((data) => addBatchUrls(extractUrlsFromPayload(data)))
+              .catch(() => {});
+          }
+        } catch (e) {}
+        return res;
+      };
+    }
+
+    // 2. Hook XMLHttpRequest (used by Axios in Sanyue-ImgHub)
+    const origOpen = XMLHttpRequest.prototype.open;
+    const origSend = XMLHttpRequest.prototype.send;
+
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+      this.__insReqUrl = typeof url === 'string' ? url : '';
+      return origOpen.call(this, method, url, ...rest);
+    };
+
+    XMLHttpRequest.prototype.send = function (...args) {
+      this.addEventListener('load', function () {
+        try {
+          if (this.__insReqUrl && this.__insReqUrl.includes('/upload') && this.status >= 200 && this.status < 300) {
+            const text = this.responseType === '' || this.responseType === 'text' ? this.responseText : '';
+            if (text) {
+              const data = JSON.parse(text);
+              addBatchUrls(extractUrlsFromPayload(data));
+            } else if (this.response && typeof this.response === 'object') {
+              addBatchUrls(extractUrlsFromPayload(this.response));
+            }
+          }
+        } catch (e) {}
+      });
+      return origSend.apply(this, args);
+    };
+  }
+
+  // DOM fallback: also pick up any rendered /file/ links inside inputs/textareas
+  function scanDomForUploadedLinks() {
+    if (isDashboardRoute()) return;
+    const originEsc = location.origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(originEsc + '/file/[^\\s"\'<>\\)]+', 'g');
+    const found = [];
+
+    document.querySelectorAll('#app input[type="text"], #app textarea').forEach((el) => {
+      const val = el.value || '';
+      if (!val.includes('/file/')) return;
+      const matches = val.match(regex);
+      if (matches) found.push(...matches);
+    });
+
+    if (found.length) addBatchUrls(found);
+  }
+
+  function formatLink(url, name) {
+    if (copyFormat === 'md') return `![${name || 'image'}](${url})`;
+    if (copyFormat === 'html') return `<img src="${url}" alt="${name || 'image'}" />`;
+    return url;
+  }
+
+  async function copyText(text) {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function copySelectedBatchLinks() {
+    const selected = batchItems.filter((item) => item.selected);
+    if (!selected.length) {
+      showToast('请先勾选要复制的链接');
+      return;
+    }
+    const text = selected.map((item) => formatLink(item.url, item.name)).join('\n');
+    const ok = await copyText(text);
+    if (ok) {
+      showToast(`已批量复制 ${selected.length} 条链接（一行一个）`);
+    } else {
+      showToast('复制失败，请长按手动复制');
+    }
+  }
+
+  // ==================== Aggressive Background Detection ====================
+  function markOriginalBackgrounds() {
+    const active = shouldApplyTheme();
+    const vw = window.innerWidth || 1;
+    const vh = window.innerHeight || 1;
+
+    document.querySelectorAll('img, video').forEach((el) => {
+      if (el.closest('#ins-diy-collage-layer') || el.closest('#ins-diy-studio-host')) return;
+      const cls = ((el.className || '') + ' ' + (el.id || '')).toLowerCase();
+      const style = window.getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      const isBgName =
+        cls.includes('background') ||
+        cls.includes('bg-img') ||
+        cls.includes('bg_img') ||
+        cls.includes('wallpaper') ||
+        cls.includes('backdrop');
+      const isLarge = rect.width >= vw * 0.65 && rect.height >= vh * 0.55;
+      const isFixedBg = (style.position === 'fixed' || style.position === 'absolute') && (Number(style.zIndex) <= 0 || isLarge);
+
+      if (isBgName || isLarge || isFixedBg) {
+        if (active) el.setAttribute('data-ins-hidden-bg', '1');
+        else el.removeAttribute('data-ins-hidden-bg');
+      }
+    });
+
+    const candidates = [document.documentElement, document.body, ...document.querySelectorAll('#app, #app div, #app section, #app main')];
+    candidates.forEach((el) => {
+      if (!el || el.id === 'ins-diy-bg-layer' || el.id === 'ins-diy-bg-img' || el.id === 'ins-diy-bg-mask') return;
+      if (el.closest && (el.closest('#ins-diy-collage-layer') || el.closest('#ins-diy-studio-host'))) return;
+
+      const style = window.getComputedStyle(el);
+      const bgImg = style.backgroundImage || '';
+      if (!bgImg.includes('url(')) return;
+
+      const cls = ((el.className || '') + ' ' + (el.id || '')).toLowerCase();
+      const rect = el.getBoundingClientRect();
+      const isLarge = rect.width >= vw * 0.65 && rect.height >= vh * 0.55;
+      const isBgClass = cls.includes('background') || cls.includes('bg') || cls.includes('upload-home') || el === document.body || el === document.documentElement;
+
+      if (isLarge || isBgClass) {
+        if (active) el.setAttribute('data-ins-clear-bg', '1');
+        else el.removeAttribute('data-ins-clear-bg');
+      }
+    });
+  }
+
+  function scheduleScan() {
+    clearTimeout(scanTimer);
+    scanTimer = setTimeout(() => {
+      markOriginalBackgrounds();
+      enforceMultiSelectUpload();
+      scanDomForUploadedLinks();
+      applyCustomTitle();
+    }, 140);
+  }
+
+  // ==================== Layers ====================
   function ensureLayers() {
     if (!document.getElementById('ins-diy-bg-layer')) {
       const bg = document.createElement('div');
@@ -162,27 +435,19 @@
     if (config.bgType === 'local') {
       try {
         const blob = await dbGet('bg_image');
-        if (blob) {
-          bgObjectUrl = URL.createObjectURL(blob);
-        }
-      } catch (e) {
-        console.warn('[Ins DIY Studio] 读取本地背景失败:', e);
-      }
+        if (blob) bgObjectUrl = URL.createObjectURL(blob);
+      } catch (e) {}
     }
     applyTheme();
   }
 
   async function refreshStickerAssets() {
-    for (const url of stickerUrls.values()) {
-      URL.revokeObjectURL(url);
-    }
+    for (const url of stickerUrls.values()) URL.revokeObjectURL(url);
     stickerUrls.clear();
     for (const s of config.stickers) {
       try {
         const blob = await dbGet('sticker_' + s.id);
-        if (blob) {
-          stickerUrls.set(s.id, URL.createObjectURL(blob));
-        }
+        if (blob) stickerUrls.set(s.id, URL.createObjectURL(blob));
       } catch (e) {}
     }
     renderCollageLayer();
@@ -199,9 +464,7 @@
   // ==================== Build Preset CSS ====================
   function buildPresetCSS() {
     if (!shouldApplyTheme()) {
-      return `
-        #ins-diy-bg-layer, #ins-diy-collage-layer { display: none !important; }
-      `;
+      return `#ins-diy-bg-layer, #ins-diy-collage-layer { display: none !important; }`;
     }
 
     const maskRgb = hexToRgb(config.bgMaskColor);
@@ -212,48 +475,43 @@
     const maxW = `${config.cardMaxWidth}px`;
 
     let bgImageCss = `
-      radial-gradient(circle at 18% 20%, rgba(235, 238, 244, 0.95) 0%, transparent 52%),
-      radial-gradient(circle at 82% 16%, rgba(245, 242, 238, 0.92) 0%, transparent 48%),
-      radial-gradient(circle at 50% 88%, rgba(226, 231, 239, 0.9) 0%, transparent 58%),
-      linear-gradient(155deg, #f7f7f5 0%, #eef1f5 52%, #e6eaf0 100%)
+      radial-gradient(circle at 18% 20%, rgba(235, 238, 244, 0.96) 0%, transparent 52%),
+      radial-gradient(circle at 82% 16%, rgba(246, 242, 236, 0.94) 0%, transparent 48%),
+      radial-gradient(circle at 50% 88%, rgba(224, 229, 238, 0.92) 0%, transparent 58%),
+      linear-gradient(155deg, #f8f8f6 0%, #eff1f5 52%, #e6eaf0 100%)
     `;
-    let bgSizeCss = 'cover';
 
     if (config.bgType === 'local' && bgObjectUrl) {
       bgImageCss = `url("${bgObjectUrl}")`;
     } else if (config.bgType === 'url' && config.bgUrl.trim()) {
       bgImageCss = `url("${config.bgUrl.trim().replace(/"/g, '\\"')}")`;
     } else if (config.preset === 'studio') {
-      bgImageCss = 'linear-gradient(180deg, #f5f6f8 0%, #eff1f4 100%)';
+      bgImageCss = 'linear-gradient(180deg, #f5f6f8 0%, #eef0f4 100%)';
     }
 
-    // Preset specific variations
-    let cardBg = `rgba(250, 250, 252, ${cardAlpha})`;
-    let cardBorder = '1px solid rgba(255, 255, 255, 0.78)';
-    let cardShadow = '0 18px 48px rgba(31, 38, 52, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85)';
-    let draggerBg = 'rgba(255, 255, 255, 0.42)';
-    let draggerBorder = '1.5px dashed rgba(148, 156, 170, 0.38)';
+    let cardBg = `rgba(251, 251, 253, ${cardAlpha})`;
+    let cardBorder = '1px solid rgba(255, 255, 255, 0.88)';
+    let cardShadow = '0 18px 46px rgba(31, 38, 52, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.92)';
+    let innerBg = 'rgba(255, 255, 255, 0.56)';
+    let innerBorder = '1px solid rgba(156, 163, 175, 0.24)';
     let extraPresetCss = '';
 
     if (config.preset === 'polaroid') {
-      cardBg = `rgba(253, 252, 250, ${Math.max(0.88, config.cardOpacity / 100).toFixed(2)})`;
-      cardBorder = '1px solid rgba(226, 224, 219, 0.9)';
+      cardBg = `rgba(253, 252, 250, ${Math.max(0.9, config.cardOpacity / 100).toFixed(2)})`;
+      cardBorder = '1px solid rgba(226, 224, 219, 0.95)';
       cardShadow = '0 22px 54px rgba(24, 28, 36, 0.11), 0 2px 6px rgba(24, 28, 36, 0.04)';
-      draggerBg = 'rgba(245, 245, 247, 0.75)';
-      draggerBorder = '1px solid rgba(210, 213, 219, 0.7)';
+      innerBg = 'rgba(245, 245, 247, 0.8)';
+      innerBorder = '1px solid rgba(210, 213, 219, 0.75)';
       extraPresetCss = `
-        body.ins-studio-active .upload-card,
-        body.ins-studio-active .upload-home .el-card,
-        body.ins-studio-active .upload-form {
-          padding: 20px 20px 38px 20px !important;
+        body.ins-studio-active .upload-card {
+          padding-bottom: 30px !important;
           border-radius: ${Math.min(config.cardRadius, 12)}px !important;
         }
-        body.ins-studio-active .upload-card::after,
-        body.ins-studio-active .upload-form::after {
+        body.ins-studio-active .upload-card::after {
           content: "ARCHIVE · MOMENTS";
           display: block;
           text-align: center;
-          margin-top: 18px;
+          margin-top: 16px;
           font-size: 10px;
           letter-spacing: 0.28em;
           color: #9ca3af;
@@ -261,18 +519,11 @@
         }
       `;
     } else if (config.preset === 'studio') {
-      cardBg = `rgba(255, 255, 255, ${Math.max(0.92, config.cardOpacity / 100).toFixed(2)})`;
-      cardBorder = '1px solid rgba(226, 229, 235, 0.95)';
+      cardBg = `rgba(255, 255, 255, ${Math.max(0.94, config.cardOpacity / 100).toFixed(2)})`;
+      cardBorder = '1px solid rgba(226, 229, 235, 0.98)';
       cardShadow = '0 6px 24px rgba(15, 23, 42, 0.04)';
-      draggerBg = '#f8f9fb';
-      draggerBorder = '1px solid #e5e7eb';
-      extraPresetCss = `
-        body.ins-studio-active .el-button--primary {
-          background: #272a30 !important;
-          border-color: #272a30 !important;
-          color: #ffffff !important;
-        }
-      `;
+      innerBg = '#f8f9fb';
+      innerBorder = '1px solid #e5e7eb';
     }
 
     return `
@@ -287,12 +538,12 @@
         position: absolute;
         inset: -20px;
         background-image: ${bgImageCss};
-        background-size: ${bgSizeCss};
+        background-size: cover;
         background-position: center center;
         background-repeat: no-repeat;
         filter: blur(${config.bgBlur}px);
         transform: scale(${config.bgBlur > 0 ? 1.04 : 1});
-        transition: filter 0.25s ease, background-image 0.3s ease;
+        transition: filter 0.25s ease;
       }
       #ins-diy-bg-mask {
         position: absolute;
@@ -310,42 +561,75 @@
       #ins-diy-collage-layer.editing {
         pointer-events: auto !important;
         z-index: 9990 !important;
-        background: rgba(244, 245, 247, 0.18);
+        background: rgba(244, 245, 247, 0.16);
       }
 
-      /* Let original app sit cleanly above background */
-      body.ins-studio-active {
-        background: transparent !important;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Helvetica Neue", sans-serif !important;
-        color: #2c3038 !important;
-      }
-      body.ins-studio-active #app,
-      body.ins-studio-active .upload-home,
-      body.ins-studio-active .container,
-      body.ins-studio-active main {
-        position: relative;
-        z-index: 2;
-        background: transparent !important;
-        background-image: none !important;
-      }
-      /* Hide built-in full-screen background images of Sanyue-ImgHub so our layer rules */
+      body.ins-studio-active [data-ins-hidden-bg="1"],
+      body.ins-studio-active img[class*="background"],
+      body.ins-studio-active img[class*="bg-"],
+      body.ins-studio-active .background-image1,
+      body.ins-studio-active .background-image2,
       body.ins-studio-active .background-image,
       body.ins-studio-active .bg-image,
-      body.ins-studio-active .background,
       body.ins-studio-active .el-carousel.background {
+        display: none !important;
         opacity: 0 !important;
+        visibility: hidden !important;
         pointer-events: none !important;
       }
 
-      /* Top-left logo toggle */
+      html[data-ins-clear-bg="1"],
+      body.ins-studio-active,
+      body.ins-studio-active [data-ins-clear-bg="1"],
+      body.ins-studio-active #app,
+      body.ins-studio-active .upload-home {
+        background: transparent !important;
+        background-image: none !important;
+        background-color: transparent !important;
+      }
+
+      body.ins-studio-active::before,
+      body.ins-studio-active::after,
+      body.ins-studio-active #app::before,
+      body.ins-studio-active #app::after,
+      body.ins-studio-active .upload-home::before,
+      body.ins-studio-active .upload-home::after {
+        background-image: none !important;
+        background: transparent !important;
+      }
+
+      body.ins-studio-active #app {
+        position: relative;
+        z-index: auto !important;
+      }
+
+      body.ins-studio-active header,
+      body.ins-studio-active .header,
+      body.ins-studio-active .toolbar,
+      body.ins-studio-active .title,
+      body.ins-studio-active .site-title,
+      body.ins-studio-active .upload-card,
+      body.ins-studio-active .el-card,
+      body.ins-studio-active .upload-container,
+      body.ins-studio-active .link-card,
+      body.ins-studio-active .url-card,
+      body.ins-studio-active .result-card {
+        position: relative;
+        z-index: 3;
+      }
+
+      body.ins-studio-active {
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Helvetica Neue", sans-serif !important;
+        color: #2c3038 !important;
+      }
+
       ${
         config.hideLogo
           ? `
         body.ins-studio-active .logo,
         body.ins-studio-active .site-logo,
         body.ins-studio-active .header-logo,
-        body.ins-studio-active img[alt*="logo" i],
-        body.ins-studio-active a.logo-link {
+        body.ins-studio-active img[alt*="logo" i] {
           opacity: 0 !important;
           pointer-events: none !important;
           width: 0 !important;
@@ -354,8 +638,6 @@
       `
           : ''
       }
-
-      /* Footer toggle */
       ${
         config.hideFooter
           ? `
@@ -369,7 +651,6 @@
           : ''
       }
 
-      /* Minimalist Title */
       body.ins-studio-active .title,
       body.ins-studio-active .site-title,
       body.ins-studio-active h1.title,
@@ -382,54 +663,77 @@
         font-size: clamp(20px, 4vw, 26px) !important;
       }
 
-      /* Top-right Toolbar Capsule */
-      body.ins-studio-active .toolbar,
-      body.ins-studio-active .header-toolbar,
-      body.ins-studio-active .top-bar,
-      body.ins-studio-active .upload-home .header-right {
-        background: rgba(250, 250, 252, 0.68) !important;
-        backdrop-filter: blur(18px) saturate(140%) !important;
-        -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
-        border: 1px solid rgba(255, 255, 255, 0.75) !important;
-        border-radius: 999px !important;
-        padding: 4px 10px !important;
-        box-shadow: 0 8px 24px rgba(31, 38, 52, 0.06) !important;
+      body.ins-studio-active .upload-container,
+      body.ins-studio-active .upload-form-wrapper {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
       }
 
-      /* Core Upload Card & Bottom URL Card */
       body.ins-studio-active .upload-card,
-      body.ins-studio-active .upload-form,
-      body.ins-studio-active .upload-home .el-card,
-      body.ins-studio-active .upload-container,
+      body.ins-studio-active .upload-home > .el-card,
       body.ins-studio-active .link-card,
       body.ins-studio-active .url-card,
       body.ins-studio-active .result-card,
-      body.ins-studio-active .upload-result {
+      body.ins-studio-active .upload-result,
+      body.ins-studio-active .el-card {
         background: ${cardBg} !important;
         backdrop-filter: blur(${blur}) saturate(140%) !important;
         -webkit-backdrop-filter: blur(${blur}) saturate(140%) !important;
         border: ${cardBorder} !important;
         border-radius: ${radius} !important;
         box-shadow: ${cardShadow} !important;
-        max-width: ${maxW} !important;
+        max-width: min(${maxW}, 92vw) !important;
+        box-sizing: border-box !important;
         margin-left: auto !important;
         margin-right: auto !important;
         transition: all 0.25s ease !important;
       }
 
-      /* Element Plus Upload Dragger */
+      body.ins-studio-active .upload-card .el-card,
+      body.ins-studio-active .upload-card .upload-form,
+      body.ins-studio-active .upload-card .el-card__body,
+      body.ins-studio-active .el-card .upload-card,
+      body.ins-studio-active .el-card .upload-form,
+      body.ins-studio-active .el-card .el-card {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        max-width: 100% !important;
+      }
+
+      body.ins-studio-active .upload-card + *,
+      body.ins-studio-active .el-card + .el-card {
+        margin-top: 16px !important;
+      }
+
       body.ins-studio-active .el-upload-dragger {
-        background: ${draggerBg} !important;
-        border: ${draggerBorder} !important;
+        background: ${innerBg} !important;
+        border: 1.5px dashed rgba(148, 156, 170, 0.36) !important;
         border-radius: calc(${radius} - 6px) !important;
         transition: all 0.25s ease !important;
       }
       body.ins-studio-active .el-upload-dragger:hover {
-        background: rgba(255, 255, 255, 0.68) !important;
+        background: rgba(255, 255, 255, 0.72) !important;
         border-color: rgba(100, 110, 128, 0.55) !important;
       }
+      body.ins-studio-active .el-textarea__inner,
+      body.ins-studio-active textarea.el-textarea__inner {
+        background: ${innerBg} !important;
+        border: ${innerBorder} !important;
+        border-radius: calc(${radius} - 8px) !important;
+        box-shadow: none !important;
+        color: #2c3038 !important;
+        padding: 14px !important;
+      }
+      body.ins-studio-active .el-textarea__inner::placeholder {
+        color: #9ca3af !important;
+      }
 
-      /* Buttons & Pills */
       body.ins-studio-active .el-button {
         border-radius: 999px !important;
         font-weight: 450 !important;
@@ -444,16 +748,21 @@
       }
       body.ins-studio-active .el-button--primary:hover {
         background: rgba(34, 39, 48, 0.96) !important;
-        transform: translateY(-1px);
       }
       body.ins-studio-active .el-button--default,
-      body.ins-studio-active .el-button--info {
-        background: rgba(255, 255, 255, 0.65) !important;
-        border: 1px solid rgba(160, 168, 180, 0.28) !important;
+      body.ins-studio-active .el-button--info,
+      body.ins-studio-active .el-radio-button__inner {
+        background: rgba(255, 255, 255, 0.68) !important;
+        border-color: rgba(160, 168, 180, 0.26) !important;
         color: #4b5260 !important;
       }
+      body.ins-studio-active .el-radio-button.is-active .el-radio-button__inner {
+        background: #363c48 !important;
+        border-color: #363c48 !important;
+        color: #ffffff !important;
+        box-shadow: none !important;
+      }
 
-      /* Monochrome low-saturation icons */
       ${
         config.monochromeIcons
           ? `
@@ -477,9 +786,6 @@
   function applyCustomTitle() {
     if (!shouldApplyTheme() || !config.customTitle.trim()) return;
     const titleEl = document.querySelector('.title, .site-title, h1.title');
-    if (titleEl && titleEl.dataset.insOrigTitle === undefined) {
-      titleEl.dataset.insOrigTitle = titleEl.textContent;
-    }
     if (titleEl && titleEl.textContent !== config.customTitle.trim()) {
       titleEl.textContent = config.customTitle.trim();
     }
@@ -489,20 +795,21 @@
     ensureLayers();
     const active = shouldApplyTheme();
     document.body.classList.toggle('ins-studio-active', active);
+    markOriginalBackgrounds();
+    enforceMultiSelectUpload();
 
     const presetStyle = document.getElementById('ins-diy-preset-style');
     if (presetStyle) presetStyle.textContent = buildPresetCSS();
 
     const userStyle = document.getElementById('ins-diy-user-style');
-    if (userStyle) {
-      userStyle.textContent = active ? (config.customCss || '') : '';
-    }
+    if (userStyle) userStyle.textContent = active ? (config.customCss || '') : '';
 
     applyCustomTitle();
     renderCollageLayer();
+    updateBatchUI();
   }
 
-  // ==================== Collage / Sticker Rendering & Drag ====================
+  // ==================== Collage Layer ====================
   function renderCollageLayer() {
     const layer = document.getElementById('ins-diy-collage-layer');
     if (!layer) return;
@@ -526,7 +833,7 @@
         border-radius: ${s.radius}px;
         overflow: hidden;
         box-shadow: 0 12px 32px rgba(24, 28, 36, 0.12);
-        border: ${editStickersMode ? '1.5px dashed rgba(60, 68, 82, 0.65)' : '1px solid rgba(255,255,255,0.6)'};
+        border: ${editStickersMode ? '1.5px dashed rgba(60, 68, 82, 0.65)' : '1px solid rgba(255,255,255,0.65)'};
         cursor: ${editStickersMode ? 'grab' : 'default'};
         touch-action: none;
         user-select: none;
@@ -571,11 +878,12 @@
     });
   }
 
-  // ==================== Shadow DOM Studio UI ====================
+  // ==================== Shadow DOM Studio & Batch Copy UI ====================
   let shadowRoot = null;
 
   function createStudioUI() {
-    if (document.getElementById('ins-diy-studio-host')) return;
+    const oldHost = document.getElementById('ins-diy-studio-host');
+    if (oldHost) oldHost.remove();
 
     const host = document.createElement('div');
     host.id = 'ins-diy-studio-host';
@@ -586,39 +894,71 @@
     shadowRoot.innerHTML = `
       <style>
         * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif; }
-        .fab {
+        .dock {
           position: fixed;
-          right: 18px;
-          bottom: 22px;
+          left: 16px;
+          bottom: 20px;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          pointer-events: none;
+          max-width: calc(100vw - 32px);
+          flex-wrap: wrap;
+        }
+        .fab {
           pointer-events: auto;
           display: flex;
           align-items: center;
           gap: 7px;
-          padding: 9px 15px;
+          padding: 9px 14px;
           border-radius: 999px;
-          background: rgba(250, 250, 252, 0.82);
+          background: rgba(250, 250, 252, 0.88);
           backdrop-filter: blur(18px) saturate(140%);
           -webkit-backdrop-filter: blur(18px) saturate(140%);
-          border: 1px solid rgba(255, 255, 255, 0.88);
+          border: 1px solid rgba(255, 255, 255, 0.94);
           box-shadow: 0 10px 28px rgba(31, 38, 52, 0.12);
           color: #2f3540;
           font-size: 12px;
           font-weight: 500;
-          letter-spacing: 0.08em;
+          letter-spacing: 0.06em;
           cursor: pointer;
           transition: all 0.22s ease;
           user-select: none;
         }
-        .fab:hover {
-          transform: translateY(-2px);
-          background: rgba(255, 255, 255, 0.94);
+        .fab:hover { transform: translateY(-2px); background: rgba(255, 255, 255, 0.98); }
+        .fab-dot { width: 7px; height: 7px; border-radius: 50%; background: #5c6678; }
+
+        .batch-pill {
+          pointer-events: auto;
+          display: none;
+          align-items: center;
+          border-radius: 999px;
+          background: rgba(250, 250, 252, 0.9);
+          backdrop-filter: blur(18px) saturate(140%);
+          -webkit-backdrop-filter: blur(18px) saturate(140%);
+          border: 1px solid rgba(255, 255, 255, 0.94);
+          box-shadow: 0 10px 28px rgba(31, 38, 52, 0.12);
+          overflow: hidden;
         }
-        .fab-dot {
-          width: 7px;
-          height: 7px;
-          border-radius: 50%;
-          background: #5c6678;
+        .batch-pill.visible { display: flex; }
+        .batch-pill button {
+          border: none;
+          background: transparent;
+          padding: 9px 13px;
+          font-size: 12px;
+          font-weight: 500;
+          color: #2f3540;
+          cursor: pointer;
+          transition: background 0.18s ease;
+          white-space: nowrap;
         }
+        .batch-pill button:hover { background: rgba(148, 156, 170, 0.12); }
+        .batch-pill .copy-main {
+          background: rgba(47, 53, 64, 0.9);
+          color: #ffffff;
+        }
+        .batch-pill .copy-main:hover { background: #1f242d; }
+
         .drawer-backdrop {
           position: fixed;
           inset: 0;
@@ -627,22 +967,19 @@
           pointer-events: none;
           transition: opacity 0.22s ease;
         }
-        .drawer-backdrop.open {
-          opacity: 1;
-          pointer-events: auto;
-        }
+        .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
         .drawer {
           position: fixed;
-          right: 16px;
+          left: 16px;
           bottom: 72px;
-          width: min(370px, calc(100vw - 32px));
+          width: min(374px, calc(100vw - 32px));
           max-height: min(76vh, 620px);
           display: flex;
           flex-direction: column;
-          background: rgba(250, 250, 252, 0.88);
+          background: rgba(250, 250, 252, 0.93);
           backdrop-filter: blur(26px) saturate(150%);
           -webkit-backdrop-filter: blur(26px) saturate(150%);
-          border: 1px solid rgba(255, 255, 255, 0.9);
+          border: 1px solid rgba(255, 255, 255, 0.95);
           border-radius: 22px;
           box-shadow: 0 24px 60px rgba(24, 30, 42, 0.16);
           color: #2b303a;
@@ -652,11 +989,7 @@
           pointer-events: none;
           transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
         }
-        .drawer.open {
-          transform: translateY(0) scale(1);
-          opacity: 1;
-          pointer-events: auto;
-        }
+        .drawer.open { transform: translateY(0) scale(1); opacity: 1; pointer-events: auto; }
         .header {
           display: flex;
           align-items: center;
@@ -664,205 +997,149 @@
           padding: 14px 16px 10px;
           border-bottom: 1px solid rgba(148, 156, 170, 0.16);
         }
-        .header-title {
-          font-size: 13px;
-          font-weight: 600;
-          letter-spacing: 0.1em;
-          color: #262b34;
-        }
-        .header-sub {
-          font-size: 10px;
-          color: #8a92a0;
-          letter-spacing: 0.06em;
-          margin-top: 2px;
-        }
+        .header-title { font-size: 13px; font-weight: 600; letter-spacing: 0.1em; color: #262b34; }
+        .header-sub { font-size: 10px; color: #8a92a0; letter-spacing: 0.06em; margin-top: 2px; }
         .close-btn {
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          border: none;
-          background: rgba(148, 156, 170, 0.14);
-          color: #4b5260;
-          font-size: 15px;
-          cursor: pointer;
-          display: flex;
-          align-items: center;
-          justify-content: center;
+          width: 28px; height: 28px; border-radius: 50%; border: none;
+          background: rgba(148, 156, 170, 0.14); color: #4b5260; font-size: 15px;
+          cursor: pointer; display: flex; align-items: center; justify-content: center;
         }
         .tabs {
-          display: grid;
-          grid-template-columns: repeat(4, 1fr);
-          gap: 4px;
-          padding: 8px 12px;
-          background: rgba(240, 242, 246, 0.55);
+          display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+          padding: 8px 12px; background: rgba(240, 242, 246, 0.55);
         }
         .tab {
-          border: none;
-          background: transparent;
-          padding: 7px 4px;
-          border-radius: 10px;
-          font-size: 11.5px;
-          color: #6b7280;
-          cursor: pointer;
-          transition: all 0.18s ease;
+          border: none; background: transparent; padding: 7px 4px; border-radius: 10px;
+          font-size: 11.5px; color: #6b7280; cursor: pointer; transition: all 0.18s ease;
         }
-        .tab.active {
-          background: #ffffff;
-          color: #1f242d;
-          font-weight: 500;
-          box-shadow: 0 2px 8px rgba(31, 38, 52, 0.06);
-        }
-        .body {
-          padding: 14px 16px;
-          overflow-y: auto;
-          flex: 1;
-          font-size: 12px;
-        }
+        .tab.active { background: #ffffff; color: #1f242d; font-weight: 500; box-shadow: 0 2px 8px rgba(31, 38, 52, 0.06); }
+        .body { padding: 14px 16px; overflow-y: auto; flex: 1; font-size: 12px; }
         .section { margin-bottom: 14px; }
-        .label {
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          font-size: 11.5px;
-          color: #555e6d;
-          margin-bottom: 6px;
-        }
+        .label { display: flex; justify-content: space-between; align-items: center; font-size: 11.5px; color: #555e6d; margin-bottom: 6px; }
         .val { color: #8a92a0; font-variant-numeric: tabular-nums; }
-        .preset-grid {
-          display: grid;
-          grid-template-columns: repeat(3, 1fr);
-          gap: 8px;
-        }
+        .preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
         .preset-card {
-          padding: 10px 8px;
-          border-radius: 12px;
-          border: 1px solid rgba(160, 168, 180, 0.25);
-          background: rgba(255, 255, 255, 0.65);
-          text-align: center;
-          cursor: pointer;
-          transition: all 0.18s ease;
+          padding: 10px 8px; border-radius: 12px; border: 1px solid rgba(160, 168, 180, 0.25);
+          background: rgba(255, 255, 255, 0.65); text-align: center; cursor: pointer; transition: all 0.18s ease;
         }
-        .preset-card.active {
-          border-color: #363c48;
-          background: #ffffff;
-          box-shadow: 0 4px 12px rgba(31, 38, 52, 0.08);
-        }
+        .preset-card.active { border-color: #363c48; background: #ffffff; box-shadow: 0 4px 12px rgba(31, 38, 52, 0.08); }
         .preset-name { font-size: 11.5px; font-weight: 500; color: #262b34; }
         .preset-desc { font-size: 10px; color: #8a92a0; margin-top: 3px; }
-        input[type="range"] {
-          width: 100%;
-          accent-color: #3a414f;
-          height: 4px;
-          cursor: pointer;
-        }
+        input[type="range"] { width: 100%; accent-color: #3a414f; height: 4px; cursor: pointer; }
         input[type="text"], textarea {
-          width: 100%;
-          border: 1px solid rgba(160, 168, 180, 0.3);
-          background: rgba(255, 255, 255, 0.78);
-          border-radius: 10px;
-          padding: 8px 10px;
-          font-size: 12px;
-          color: #262b34;
-          outline: none;
-        }
-        input[type="text"]:focus, textarea:focus {
-          border-color: #4b5563;
-          background: #ffffff;
+          width: 100%; border: 1px solid rgba(160, 168, 180, 0.3); background: rgba(255, 255, 255, 0.8);
+          border-radius: 10px; padding: 8px 10px; font-size: 12px; color: #262b34; outline: none;
         }
         textarea.css-editor {
-          min-height: 190px;
-          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-          font-size: 11.5px;
-          line-height: 1.5;
-          resize: vertical;
+          min-height: 190px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          font-size: 11.5px; line-height: 1.5; resize: vertical;
         }
-        .chips {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 5px;
-          margin-bottom: 8px;
-        }
+        .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
         .chip {
-          padding: 4px 8px;
-          border-radius: 999px;
-          border: 1px solid rgba(148, 156, 170, 0.28);
-          background: rgba(255, 255, 255, 0.72);
-          font-size: 10.5px;
-          color: #4b5260;
-          cursor: pointer;
+          padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(148, 156, 170, 0.28);
+          background: rgba(255, 255, 255, 0.72); font-size: 10.5px; color: #4b5260; cursor: pointer;
         }
-        .chip:hover { background: #ffffff; border-color: #4b5260; }
-        .row {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          padding: 7px 0;
-          border-bottom: 1px solid rgba(148, 156, 170, 0.1);
+        .chip.active {
+          background: #2f3540; color: #ffffff; border-color: #2f3540;
         }
-        .btn-row {
-          display: flex;
-          gap: 8px;
-          flex-wrap: wrap;
-        }
+        .row { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid rgba(148, 156, 170, 0.1); }
+        .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
         .btn {
-          flex: 1;
-          min-width: 84px;
-          padding: 8px 12px;
-          border-radius: 10px;
-          border: 1px solid rgba(148, 156, 170, 0.3);
-          background: rgba(255, 255, 255, 0.8);
-          color: #2f3540;
-          font-size: 11.5px;
-          font-weight: 500;
-          cursor: pointer;
-          text-align: center;
+          flex: 1; min-width: 78px; padding: 8px 10px; border-radius: 10px;
+          border: 1px solid rgba(148, 156, 170, 0.3); background: rgba(255, 255, 255, 0.82);
+          color: #2f3540; font-size: 11.5px; font-weight: 500; cursor: pointer; text-align: center;
         }
-        .btn.primary {
-          background: #2f3540;
-          color: #ffffff;
-          border-color: #2f3540;
-        }
-        .btn.danger {
-          color: #b45353;
-          border-color: rgba(180, 83, 83, 0.3);
-        }
+        .btn.primary { background: #2f3540; color: #ffffff; border-color: #2f3540; }
+        .btn.danger { color: #b45353; border-color: rgba(180, 83, 83, 0.3); }
         .footer-bar {
-          display: flex;
-          gap: 6px;
-          padding: 10px 14px;
-          border-top: 1px solid rgba(148, 156, 170, 0.16);
-          background: rgba(246, 247, 250, 0.7);
+          display: flex; gap: 6px; padding: 10px 14px;
+          border-top: 1px solid rgba(148, 156, 170, 0.16); background: rgba(246, 247, 250, 0.7);
         }
         .toast {
-          position: fixed;
-          left: 50%;
-          bottom: 90px;
-          transform: translateX(-50%);
-          background: rgba(36, 40, 48, 0.88);
-          color: #fff;
-          padding: 7px 14px;
-          border-radius: 999px;
-          font-size: 11.5px;
-          opacity: 0;
-          pointer-events: none;
-          transition: opacity 0.2s ease;
+          position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%);
+          background: rgba(36, 40, 48, 0.9); color: #fff; padding: 8px 15px;
+          border-radius: 999px; font-size: 11.5px; opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
+          white-space: nowrap;
         }
         .toast.show { opacity: 1; }
         .sticker-item {
-          padding: 10px;
-          border-radius: 12px;
-          background: rgba(255,255,255,0.68);
-          border: 1px solid rgba(148,156,170,0.2);
-          margin-bottom: 8px;
+          padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.68);
+          border: 1px solid rgba(148,156,170,0.2); margin-bottom: 8px;
         }
+
+        /* Batch List Item */
+        .batch-item {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 8px 10px;
+          border-radius: 12px;
+          background: rgba(255, 255, 255, 0.76);
+          border: 1px solid rgba(148, 156, 170, 0.2);
+          margin-bottom: 8px;
+          cursor: pointer;
+          transition: all 0.16s ease;
+        }
+        .batch-item.selected {
+          border-color: rgba(47, 53, 64, 0.55);
+          background: #ffffff;
+        }
+        .batch-check {
+          width: 16px;
+          height: 16px;
+          accent-color: #2f3540;
+          cursor: pointer;
+          flex-shrink: 0;
+        }
+        .batch-thumb {
+          width: 40px;
+          height: 40px;
+          border-radius: 8px;
+          object-fit: cover;
+          background: #eef0f4;
+          flex-shrink: 0;
+          border: 1px solid rgba(148, 156, 170, 0.18);
+        }
+        .batch-meta {
+          flex: 1;
+          min-width: 0;
+        }
+        .batch-name {
+          font-size: 11.5px;
+          font-weight: 500;
+          color: #262b34;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .batch-url {
+          font-size: 10px;
+          color: #8a92a0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          margin-top: 2px;
+        }
+        .batch-del {
+          border: none;
+          background: transparent;
+          color: #9ca3af;
+          font-size: 14px;
+          cursor: pointer;
+          padding: 4px;
+          line-height: 1;
+        }
+        .batch-del:hover { color: #b45353; }
       </style>
 
       <div class="drawer-backdrop" id="backdrop"></div>
+
+      <!-- Studio Drawer -->
       <div class="drawer" id="drawer">
         <div class="header">
           <div>
-            <div class="header-title">INS STUDIO</div>
-            <div class="header-sub">实时排版 · 背景 · CSS 调试</div>
+            <div class="header-title">INS STUDIO <span style="font-size:10px;font-weight:400;color:#8a92a0;">v4</span></div>
+            <div class="header-sub">多选上传 · 批量复制 · CSS 调试</div>
           </div>
           <button class="close-btn" id="closeBtn" title="收起">×</button>
         </div>
@@ -880,28 +1157,122 @@
           <input type="file" id="importFile" accept=".json" style="display:none" />
         </div>
       </div>
-      <button class="fab" id="fab">
-        <span class="fab-dot"></span>
-        <span>STUDIO</span>
-      </button>
+
+      <!-- Batch Copy Drawer -->
+      <div class="drawer" id="batchDrawer">
+        <div class="header">
+          <div>
+            <div class="header-title">批量链接</div>
+            <div class="header-sub" id="batchSub">已选 0 / 0 · 默认一行一个</div>
+          </div>
+          <button class="close-btn" id="closeBatchBtn" title="收起">×</button>
+        </div>
+        <div style="padding: 8px 14px; border-bottom: 1px solid rgba(148,156,170,0.14); display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; background:rgba(244,245,248,0.65);">
+          <div style="display:flex; gap:5px;" id="formatChips">
+            <button class="chip active" data-fmt="url">纯直链</button>
+            <button class="chip" data-fmt="md">Markdown</button>
+            <button class="chip" data-fmt="html">HTML</button>
+          </div>
+          <div style="display:flex; gap:5px;">
+            <button class="chip" id="selectAllBtn">全选</button>
+            <button class="chip" id="invertSelBtn">反选</button>
+          </div>
+        </div>
+        <div class="body" id="batchBody"></div>
+        <div class="footer-bar">
+          <button class="btn primary" id="batchCopyConfirmBtn">复制选中 (0)</button>
+          <button class="btn danger" id="batchClearBtn" style="flex:0 0 68px;min-width:68px;">清空</button>
+        </div>
+      </div>
+
+      <!-- Bottom-left Dock -->
+      <div class="dock">
+        <button class="fab" id="fab">
+          <span class="fab-dot"></span>
+          <span>STUDIO</span>
+        </button>
+        <div class="batch-pill" id="batchPill">
+          <button class="copy-main" id="quickCopyBtn">批量复制 (0)</button>
+          <button id="openBatchBtn">多选</button>
+        </div>
+      </div>
+
       <div class="toast" id="toast"></div>
     `;
 
     const fab = shadowRoot.getElementById('fab');
     const drawer = shadowRoot.getElementById('drawer');
+    const batchDrawer = shadowRoot.getElementById('batchDrawer');
     const backdrop = shadowRoot.getElementById('backdrop');
-    const closeBtn = shadowRoot.getElementById('closeBtn');
+
+    function syncBackdrop() {
+      const anyOpen = (panelOpen && !editStickersMode) || batchOpen;
+      backdrop.classList.toggle('open', anyOpen);
+    }
 
     function togglePanel(open) {
       panelOpen = typeof open === 'boolean' ? open : !panelOpen;
+      if (panelOpen) {
+        batchOpen = false;
+        batchDrawer.classList.remove('open');
+      }
       drawer.classList.toggle('open', panelOpen);
-      backdrop.classList.toggle('open', panelOpen && !editStickersMode);
+      syncBackdrop();
       if (panelOpen) renderTab();
     }
 
+    function toggleBatch(open) {
+      batchOpen = typeof open === 'boolean' ? open : !batchOpen;
+      if (batchOpen) {
+        panelOpen = false;
+        drawer.classList.remove('open');
+      }
+      batchDrawer.classList.toggle('open', batchOpen);
+      syncBackdrop();
+      if (batchOpen) renderBatchDrawer();
+    }
+
     fab.addEventListener('click', () => togglePanel());
-    closeBtn.addEventListener('click', () => togglePanel(false));
-    backdrop.addEventListener('click', () => togglePanel(false));
+    shadowRoot.getElementById('closeBtn').addEventListener('click', () => togglePanel(false));
+    shadowRoot.getElementById('openBatchBtn').addEventListener('click', () => toggleBatch());
+    shadowRoot.getElementById('closeBatchBtn').addEventListener('click', () => toggleBatch(false));
+    shadowRoot.getElementById('quickCopyBtn').addEventListener('click', () => copySelectedBatchLinks());
+    shadowRoot.getElementById('batchCopyConfirmBtn').addEventListener('click', () => copySelectedBatchLinks());
+
+    backdrop.addEventListener('click', () => {
+      togglePanel(false);
+      toggleBatch(false);
+    });
+
+    // Format switch
+    shadowRoot.getElementById('formatChips').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip');
+      if (!btn) return;
+      copyFormat = btn.dataset.fmt;
+      shadowRoot.querySelectorAll('#formatChips .chip').forEach((c) => c.classList.toggle('active', c.dataset.fmt === copyFormat));
+      renderBatchDrawer();
+    });
+
+    shadowRoot.getElementById('selectAllBtn').addEventListener('click', () => {
+      const allSelected = batchItems.length > 0 && batchItems.every((i) => i.selected);
+      batchItems.forEach((i) => (i.selected = !allSelected));
+      saveBatchItems();
+      updateBatchUI();
+    });
+
+    shadowRoot.getElementById('invertSelBtn').addEventListener('click', () => {
+      batchItems.forEach((i) => (i.selected = !i.selected));
+      saveBatchItems();
+      updateBatchUI();
+    });
+
+    shadowRoot.getElementById('batchClearBtn').addEventListener('click', () => {
+      batchItems = [];
+      saveBatchItems();
+      updateBatchUI();
+      toggleBatch(false);
+      showToast('已清空本页批量记录');
+    });
 
     shadowRoot.getElementById('tabs').addEventListener('click', (e) => {
       const btn = e.target.closest('.tab');
@@ -911,7 +1282,6 @@
       renderTab();
     });
 
-    // Export / Import / Reset
     shadowRoot.getElementById('exportBtn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
@@ -956,6 +1326,69 @@
     });
 
     renderTab();
+    updateBatchUI();
+  }
+
+  function updateBatchUI() {
+    if (!shadowRoot) return;
+    const pill = shadowRoot.getElementById('batchPill');
+    const quickBtn = shadowRoot.getElementById('quickCopyBtn');
+    const confirmBtn = shadowRoot.getElementById('batchCopyConfirmBtn');
+    const sub = shadowRoot.getElementById('batchSub');
+
+    const total = batchItems.length;
+    const selCount = batchItems.filter((i) => i.selected).length;
+
+    if (pill) pill.classList.toggle('visible', total > 0 && !isDashboardRoute());
+    if (quickBtn) quickBtn.textContent = `批量复制 (${selCount})`;
+    if (confirmBtn) confirmBtn.textContent = `复制选中 (${selCount})`;
+    if (sub) sub.textContent = `已选 ${selCount} / ${total} · 默认一行一个`;
+
+    if (batchOpen) renderBatchDrawer();
+  }
+
+  function renderBatchDrawer() {
+    if (!shadowRoot) return;
+    const body = shadowRoot.getElementById('batchBody');
+    if (!batchItems.length) {
+      body.innerHTML = '<div style="color:#8a92a0;text-align:center;padding:28px 0;">上传图片后，链接会自动汇总到这里供你多选批量复制</div>';
+      return;
+    }
+
+    body.innerHTML = '';
+    batchItems.forEach((item) => {
+      const row = document.createElement('div');
+      row.className = 'batch-item' + (item.selected ? ' selected' : '');
+      const previewText = formatLink(item.url, item.name);
+      row.innerHTML = `
+        <input type="checkbox" class="batch-check" ${item.selected ? 'checked' : ''} />
+        <img class="batch-thumb" src="${item.url}" loading="lazy" alt="" />
+        <div class="batch-meta">
+          <div class="batch-name">${item.name.replace(/</g, '&lt;')}</div>
+          <div class="batch-url">${previewText.replace(/</g, '&lt;')}</div>
+        </div>
+        <button class="batch-del" title="移除">×</button>
+      `;
+
+      const cb = row.querySelector('.batch-check');
+      row.addEventListener('click', (e) => {
+        if (e.target.closest('.batch-del')) return;
+        if (e.target !== cb) cb.checked = !cb.checked;
+        item.selected = cb.checked;
+        row.classList.toggle('selected', item.selected);
+        saveBatchItems();
+        updateBatchUI();
+      });
+
+      row.querySelector('.batch-del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        batchItems = batchItems.filter((x) => x.id !== item.id);
+        saveBatchItems();
+        updateBatchUI();
+      });
+
+      body.appendChild(row);
+    });
   }
 
   function showToast(msg) {
@@ -964,7 +1397,7 @@
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.remove('show'), 1800);
+    t._timer = setTimeout(() => t.classList.remove('show'), 2000);
   }
 
   function renderTab() {
@@ -990,7 +1423,6 @@
             </div>
           </div>
         </div>
-
         <div class="section">
           <div class="label"><span>毛玻璃模糊度</span><span class="val" id="vBlur">${config.cardBlur}px</span></div>
           <input type="range" id="rBlur" min="0" max="40" value="${config.cardBlur}" />
@@ -1005,16 +1437,14 @@
         </div>
         <div class="section">
           <div class="label"><span>卡片最大宽度</span><span class="val" id="vWid">${config.cardMaxWidth}px</span></div>
-          <input type="range" id="rWid" min="360" max="820" step="10" value="${config.cardMaxWidth}" />
+          <input type="range" id="rWid" min="340" max="820" step="10" value="${config.cardMaxWidth}" />
         </div>
-
         <div class="section">
           <div class="row"><span>启用美化皮肤</span><input type="checkbox" id="cEnabled" ${config.enabled ? 'checked' : ''} /></div>
           <div class="row"><span>隐藏左上角杂乱 Logo</span><input type="checkbox" id="cLogo" ${config.hideLogo ? 'checked' : ''} /></div>
           <div class="row"><span>隐藏底部版权文字</span><input type="checkbox" id="cFooter" ${config.hideFooter ? 'checked' : ''} /></div>
           <div class="row"><span>图标统一低饱和冷灰</span><input type="checkbox" id="cMono" ${config.monochromeIcons ? 'checked' : ''} /></div>
         </div>
-
         <div class="section">
           <div class="label"><span>自定义页面标题（留空用原版）</span></div>
           <input type="text" id="iTitle" placeholder="例如：STUDIO / MY GALLERY" value="${(config.customTitle || '').replace(/"/g, '&quot;')}" />
@@ -1072,7 +1502,6 @@
           </div>
           <input type="file" id="bgFile" accept="image/*" style="display:none" />
         </div>
-
         <div class="section">
           <div class="label"><span>或粘贴图床图片直链</span></div>
           <div class="btn-row">
@@ -1080,12 +1509,10 @@
             <button class="btn" id="applyUrlBtn" style="flex:0 0 64px;min-width:64px;">应用</button>
           </div>
         </div>
-
         <div class="section">
           <div class="label"><span>背景雾面遮罩浓度</span><span class="val" id="vMask">${config.bgMaskOpacity}%</span></div>
           <input type="range" id="rMask" min="0" max="85" value="${config.bgMaskOpacity}" />
         </div>
-
         <div class="section">
           <div class="label"><span>背景柔焦模糊</span><span class="val" id="vBgBlur">${config.bgBlur}px</span></div>
           <input type="range" id="rBgBlur" min="0" max="24" value="${config.bgBlur}" />
@@ -1153,18 +1580,13 @@
         const id = String(Date.now());
         await dbPut('sticker_' + id, file);
         config.stickers.push({
-          id,
-          x: 22 + Math.round(Math.random() * 56),
-          y: 25 + Math.round(Math.random() * 45),
-          width: 150,
-          rotate: Math.round((Math.random() - 0.5) * 14),
-          opacity: 92,
-          radius: 12
+          id, x: 22 + Math.round(Math.random() * 56), y: 25 + Math.round(Math.random() * 45),
+          width: 150, rotate: Math.round((Math.random() - 0.5) * 14), opacity: 92, radius: 12
         });
         saveConfig();
         await refreshStickerAssets();
         renderTab();
-        showToast('已添加拼贴图，点“开启拖拽摆放”可自由移动');
+        showToast('已添加拼贴图，点“开启拖拽摆放”可移动');
       });
 
       body.querySelector('#toggleDragBtn').addEventListener('click', () => {
@@ -1219,12 +1641,12 @@
           <div class="chips" id="chips">
             <button class="chip" data-snip=".upload-card {\n  \n}\n">上传卡片</button>
             <button class="chip" data-snip=".el-upload-dragger {\n  \n}\n">拖拽区</button>
-            <button class="chip" data-snip=".toolbar {\n  \n}\n">顶部工具栏</button>
+            <button class="chip" data-snip=".el-textarea__inner {\n  \n}\n">外链输入框</button>
             <button class="chip" data-snip=".title {\n  \n}\n">标题</button>
             <button class="chip" data-snip=".el-button--primary {\n  \n}\n">主按钮</button>
             <button class="chip" data-snip="#ins-diy-bg-mask {\n  \n}\n">背景遮罩</button>
           </div>
-          <textarea class="css-editor" id="cssEditor" placeholder="在这里写任意 CSS，输入即刻生效！\n例如：\n.upload-card {\n  border-radius: 30px !important;\n}">${config.customCss || ''}</textarea>
+          <textarea class="css-editor" id="cssEditor" placeholder="在这里写任意 CSS，输入即刻生效！">${config.customCss || ''}</textarea>
         </div>
         <div class="btn-row">
           <button class="btn" id="copyCssBtn">复制 CSS</button>
@@ -1242,8 +1664,7 @@
       body.querySelector('#chips').addEventListener('click', (e) => {
         const chip = e.target.closest('.chip');
         if (!chip) return;
-        const snip = chip.dataset.snip;
-        editor.value = (editor.value ? editor.value + '\n' : '') + snip;
+        editor.value = (editor.value ? editor.value + '\n' : '') + chip.dataset.snip;
         config.customCss = editor.value;
         saveConfig();
         applyTheme();
@@ -1251,12 +1672,8 @@
       });
 
       body.querySelector('#copyCssBtn').addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(editor.value);
-          showToast('已复制自定义 CSS');
-        } catch (e) {
-          showToast('请手动全选复制');
-        }
+        const ok = await copyText(editor.value);
+        showToast(ok ? '已复制自定义 CSS' : '请手动全选复制');
       });
 
       body.querySelector('#clearCssBtn').addEventListener('click', () => {
@@ -1269,33 +1686,52 @@
     }
   }
 
-  // ==================== SPA Route Watcher ====================
+  // ==================== Route & DOM Watchers ====================
   function hookHistory() {
     const wrap = (type) => {
       const orig = history[type];
       return function () {
         const rv = orig.apply(this, arguments);
-        setTimeout(applyTheme, 60);
+        setTimeout(applyTheme, 80);
         return rv;
       };
     };
     history.pushState = wrap('pushState');
     history.replaceState = wrap('replaceState');
-    window.addEventListener('popstate', () => setTimeout(applyTheme, 60));
-    window.addEventListener('hashchange', () => setTimeout(applyTheme, 60));
+    window.addEventListener('popstate', () => setTimeout(applyTheme, 80));
+    window.addEventListener('hashchange', () => setTimeout(applyTheme, 80));
+    window.addEventListener('resize', scheduleScan);
+  }
+
+  function startObserver() {
+    if (observer) observer.disconnect();
+    observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.target && (m.target.id === 'ins-diy-studio-host' || m.target.id === 'ins-diy-collage-layer')) {
+          continue;
+        }
+        scheduleScan();
+        break;
+      }
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['style', 'class', 'src']
+    });
   }
 
   // ==================== Init ====================
   async function init() {
+    hookUploadNetwork();
     ensureLayers();
     createStudioUI();
     hookHistory();
     await refreshBackgroundAsset();
     await refreshStickerAssets();
     applyTheme();
-    // Re-apply custom title after Vue finishes mounting
-    setTimeout(applyTheme, 600);
-    setTimeout(applyTheme, 1500);
+    startObserver();
   }
 
   if (document.readyState === 'loading') {
