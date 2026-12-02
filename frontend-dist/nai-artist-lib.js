@@ -15,8 +15,8 @@
 (function () {
   'use strict';
 
-  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.2') return;
-  window.__NAI_ARTIST_LIB_VERSION__ = '1.2';
+  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.3') return;
+  window.__NAI_ARTIST_LIB_VERSION__ = '1.3';
 
   const LS_KEY = 'nai_artist_lib_presets_v1';
   const DB_NAME = 'NaiArtistLibDB';
@@ -256,23 +256,13 @@
     ['request_type', '生成模式(request_type)'],
   ];
 
-  // Vibe/精细参考 相关：强度类数值想展示，真正的参考图编码（又长又没法读）要收起来
-  const VIBE_VALUE_KEYS = [
-    ['reference_strength_multiple', 'Vibe 强度'],
-    ['reference_information_extracted_multiple', 'Vibe 信息提取强度'],
-    ['reference_strength', 'Vibe 强度'],
-    ['reference_information_extracted', 'Vibe 信息提取强度'],
-    ['normalize_reference_strength_multiple', 'Vibe 强度归一化'],
-  ];
-  const VIBE_BLOB_KEY_PATTERN = /reference_image|encoded_reference|reference_uuid|reference_strength_values/i;
+  // Vibe/精细参考相关的字段，整个不展示——这东西没法带名字识别是哪张参考图，编码本身也没法让她自己拿去复用，
+  // 展示出来纯粹是噪音
+  const VIBE_KEY_SKIP_PATTERN = /reference|vibe/i;
   const MAX_INLINE_VALUE_LEN = 300;
 
   // 把一个参数值安全地变成一行能看的文本：数字/短字符串原样显示，明显是大段编码/图像数据的就收起来不刷屏
   function summarizeParamValue(key, value) {
-    if (VIBE_BLOB_KEY_PATTERN.test(key)) {
-      const count = Array.isArray(value) ? value.length : (value ? 1 : 0);
-      return '（Vibe 参考数据，不展开，共 ' + count + ' 项）';
-    }
     if (Array.isArray(value) && value.every(v => typeof v === 'number')) {
       return value.map(n => (Math.round(n * 1000) / 1000)).join(', ');
     }
@@ -323,17 +313,10 @@
           usedKeys.add(key);
         }
       }
-      // Vibe/精细参考的强度类字段单独挑出来，放在显眼位置；真正的参考图编码不在这里展开
-      for (const [key, label] of VIBE_VALUE_KEYS) {
-        if (key in json) {
-          result.params.push({ key, label, value: summarizeParamValue(key, json[key]) });
-          usedKeys.add(key);
-        }
-      }
-      // 没在上面列表里的字段，原样追加在后面，防止漏掉以后 NAI 新加的字段；summarizeParamValue 会自动把
-      // 明显是 Vibe 参考图编码/超长内容的字段收起来，不会把整屏塞满
+      // 没在上面列表里的字段，原样追加在后面，防止漏掉以后 NAI 新加的字段；Vibe/精细参考相关的字段
+      // 直接跳过不展示(没法带名字识别、编码也没法复用)，summarizeParamValue 再兜底把其余超长内容收起来
       for (const key of Object.keys(json)) {
-        if (!usedKeys.has(key)) {
+        if (!usedKeys.has(key) && !VIBE_KEY_SKIP_PATTERN.test(key)) {
           result.params.push({ key, label: key, value: summarizeParamValue(key, json[key]) });
         }
       }
