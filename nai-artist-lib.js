@@ -4,17 +4,17 @@
  *
  * 功能：
  *  1. 解析一张图(图床链接 / 本地上传)里 NAI 写进 PNG 的生成参数(Comment 等文本块)
- *  2. 展示：画师串(自动按已保存的预设匹配切分，可手动改)/ 负向提示词 / 画面提示词(仅复制，不保存) / 基本参数(只读)
- *  3. 画师串预设库：以这张图为封面，保存 正向(画师串) + 负向 文本；之后随时翻出来复制
+ *  2. 展示：正向提示词(完整) / 负向提示词(完整) / 基本参数(只读，含 Vibe 强度，不展开参考图编码)
+ *  3. 画师串预设库：手动从正向提示词里挑一段存成画师串预设，以这张图为封面；下次解析到同一套画师串会自动匹配
  *
  * 用法：跟 diy-studio.js 一样扔进部署好的静态文件里，再在 index.html 加一行：
- *   <script src="/nai-artist-lib.js?v=1" defer></script>
+ *   <script src="/nai-artist-lib.js?v=2" defer></script>
  */
 (function () {
   'use strict';
 
-  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.0') return;
-  window.__NAI_ARTIST_LIB_VERSION__ = '1.0';
+  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.1') return;
+  window.__NAI_ARTIST_LIB_VERSION__ = '1.1';
 
   const LS_KEY = 'nai_artist_lib_presets_v1';
   const DB_NAME = 'NaiArtistLibDB';
@@ -254,6 +254,33 @@
     ['request_type', '生成模式(request_type)'],
   ];
 
+  // Vibe/精细参考 相关：强度类数值想展示，真正的参考图编码（又长又没法读）要收起来
+  const VIBE_VALUE_KEYS = [
+    ['reference_strength_multiple', 'Vibe 强度'],
+    ['reference_information_extracted_multiple', 'Vibe 信息提取强度'],
+    ['reference_strength', 'Vibe 强度'],
+    ['reference_information_extracted', 'Vibe 信息提取强度'],
+    ['normalize_reference_strength_multiple', 'Vibe 强度归一化'],
+  ];
+  const VIBE_BLOB_KEY_PATTERN = /reference_image|encoded_reference|reference_uuid|reference_strength_values/i;
+  const MAX_INLINE_VALUE_LEN = 300;
+
+  // 把一个参数值安全地变成一行能看的文本：数字/短字符串原样显示，明显是大段编码/图像数据的就收起来不刷屏
+  function summarizeParamValue(key, value) {
+    if (VIBE_BLOB_KEY_PATTERN.test(key)) {
+      const count = Array.isArray(value) ? value.length : (value ? 1 : 0);
+      return '（Vibe 参考数据，不展开，共 ' + count + ' 项）';
+    }
+    if (Array.isArray(value) && value.every(v => typeof v === 'number')) {
+      return value.map(n => (Math.round(n * 1000) / 1000)).join(', ');
+    }
+    const str = typeof value === 'object' ? JSON.stringify(value) : String(value);
+    if (str.length > MAX_INLINE_VALUE_LEN) {
+      return str.slice(0, MAX_INLINE_VALUE_LEN) + '…（已截断，原长 ' + str.length + ' 字符）';
+    }
+    return str;
+  }
+
   function buildParsedResult(textChunks) {
     const result = {
       software: textChunks['Software'] || '',
@@ -290,14 +317,22 @@
       const usedKeys = new Set(['prompt', 'uc', 'v4_prompt', 'v4_negative_prompt']);
       for (const [key, label] of PARAM_LABELS) {
         if (key in json) {
-          result.params.push({ key, label, value: json[key] });
+          result.params.push({ key, label, value: summarizeParamValue(key, json[key]) });
           usedKeys.add(key);
         }
       }
-      // 没在上面列表里的字段，原样追加在后面，防止漏掉以后 NAI 新加的字段(比如 V5 的精细参考/Vibe 相关字段)
+      // Vibe/精细参考的强度类字段单独挑出来，放在显眼位置；真正的参考图编码不在这里展开
+      for (const [key, label] of VIBE_VALUE_KEYS) {
+        if (key in json) {
+          result.params.push({ key, label, value: summarizeParamValue(key, json[key]) });
+          usedKeys.add(key);
+        }
+      }
+      // 没在上面列表里的字段，原样追加在后面，防止漏掉以后 NAI 新加的字段；summarizeParamValue 会自动把
+      // 明显是 Vibe 参考图编码/超长内容的字段收起来，不会把整屏塞满
       for (const key of Object.keys(json)) {
         if (!usedKeys.has(key)) {
-          result.params.push({ key, label: key, value: json[key] });
+          result.params.push({ key, label: key, value: summarizeParamValue(key, json[key]) });
         }
       }
     } else if (textChunks['Description']) {
@@ -404,13 +439,14 @@
     const style = document.createElement('style');
     style.id = 'nai-artist-lib-style';
     style.textContent = `
-      #nai-artist-lib-fab{position:fixed;right:16px;bottom:16px;z-index:2147483000;width:48px;height:48px;border-radius:50%;background:#2f6fed;color:#fff;border:none;box-shadow:0 2px 10px rgba(0,0,0,.25);font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
-      #nai-artist-lib-panel{position:fixed;right:16px;bottom:76px;z-index:2147483000;width:min(380px,calc(100vw - 32px));max-height:min(640px,calc(100vh - 110px));background:#fff;color:#222;border-radius:14px;box-shadow:0 6px 28px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden;font-size:13px;}
+      #nai-artist-lib-fab{position:fixed;right:16px;bottom:16px;z-index:2147483000;width:46px;height:46px;border-radius:50%;background:rgba(244,245,247,.55);color:#5a5a63;border:1px solid rgba(255,255,255,.6);box-shadow:0 4px 18px rgba(0,0,0,.18);cursor:pointer;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);}
+      #nai-artist-lib-fab:active{transform:scale(.94);}
+      #nai-artist-lib-panel{position:fixed;right:16px;bottom:72px;z-index:2147483000;width:min(380px,calc(100vw - 32px));max-height:min(640px,calc(100vh - 110px));background:rgba(244,245,247,.78);color:#222;border-radius:18px;box-shadow:0 10px 36px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden;font-size:13px;backdrop-filter:blur(22px) saturate(160%);-webkit-backdrop-filter:blur(22px) saturate(160%);border:1px solid rgba(255,255,255,.5);}
       #nai-artist-lib-panel *{box-sizing:border-box;}
-      .nal-header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:#2f6fed;color:#fff;font-weight:600;}
-      .nal-close{cursor:pointer;background:none;border:none;color:#fff;font-size:16px;}
-      .nal-tabs{display:flex;border-bottom:1px solid #eee;}
-      .nal-tab{flex:1;padding:8px;text-align:center;cursor:pointer;color:#666;}
+      .nal-header{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;background:rgba(255,255,255,.35);color:#3a3a42;font-weight:600;border-bottom:1px solid rgba(255,255,255,.4);}
+      .nal-close{cursor:pointer;background:none;border:none;color:#3a3a42;font-size:16px;}
+      .nal-tabs{display:flex;border-bottom:1px solid rgba(255,255,255,.4);}
+      .nal-tab{flex:1;padding:8px;text-align:center;cursor:pointer;color:#777;}
       .nal-tab.active{color:#2f6fed;font-weight:600;border-bottom:2px solid #2f6fed;}
       .nal-body{overflow-y:auto;padding:10px 12px;flex:1;}
       .nal-row{margin-bottom:10px;}
@@ -521,29 +557,17 @@
     const wrap = el('div', { class: 'nal-result' });
 
     const matched = findMatchingPreset(parsed.positive);
-    const norm = s => String(s || '').trim().replace(/\s+/g, ' ');
-    let artistText = '';
-    let sceneText = parsed.positive;
-    if (matched) {
-      artistText = matched.positive;
-      const idx = norm(parsed.positive).toLowerCase().indexOf(norm(matched.positive).toLowerCase());
-      sceneText = idx === 0 ? parsed.positive.slice(matched.positive.trim().length).replace(/^[,，\s]+/, '') : parsed.positive;
-    }
 
-    const artistTa = el('textarea', { class: 'nal-ta', rows: 2 });
-    artistTa.value = artistText;
+    const posTa = el('textarea', { class: 'nal-ta', rows: 5 });
+    posTa.value = parsed.positive;
     const negTa = el('textarea', { class: 'nal-ta', rows: 3 });
     negTa.value = parsed.negative;
-    const sceneTa = el('textarea', { class: 'nal-ta', rows: 4 });
-    sceneTa.value = sceneText;
 
     wrap.appendChild(el('div', { class: 'nal-row' }, [
-      el('div', { class: 'nal-label' }, [
-        el('span', { text: '画师串' + (matched ? '（自动匹配到预设：' + (matched.name || '未命名') + '）' : '（没匹配到已存的预设，自己从下面画面提示词里剪一段过来）') }),
-      ]),
-      artistTa,
+      el('div', { class: 'nal-label', text: '正向提示词' }),
+      posTa,
       el('div', { class: 'nal-btn-row' }, [
-        el('button', { class: 'nal-copy-btn', text: '复制', onclick: e => copyText(artistTa.value, e.target) }),
+        el('button', { class: 'nal-copy-btn', text: '复制', onclick: e => copyText(posTa.value, e.target) }),
       ]),
     ]));
 
@@ -552,14 +576,6 @@
       negTa,
       el('div', { class: 'nal-btn-row' }, [
         el('button', { class: 'nal-copy-btn', text: '复制', onclick: e => copyText(negTa.value, e.target) }),
-      ]),
-    ]));
-
-    wrap.appendChild(el('div', { class: 'nal-row' }, [
-      el('div', { class: 'nal-label', text: '画面提示词（只复制用，不会存进预设库）' }),
-      sceneTa,
-      el('div', { class: 'nal-btn-row' }, [
-        el('button', { class: 'nal-copy-btn', text: '复制', onclick: e => copyText(sceneTa.value, e.target) }),
       ]),
     ]));
 
@@ -575,9 +591,14 @@
       ]));
     }
 
+    const artistTa = el('textarea', { class: 'nal-ta', rows: 2 });
+    artistTa.value = matched ? matched.positive : '';
     const nameInput = el('input', { class: 'nal-input', placeholder: '给这套画师串起个名字(可不填)' });
+    nameInput.value = matched ? (matched.name || '') : '';
     wrap.appendChild(el('div', { class: 'nal-row' }, [
-      el('div', { class: 'nal-label', text: '存进画师串库' }),
+      el('div', { class: 'nal-label', text: '存进画师串库' + (matched ? '（匹配到已有预设：' + (matched.name || '未命名') + '，可直接更新）' : '') }),
+      el('div', { class: 'nal-hint', text: '从上面"正向提示词"里挑出画师串那一段，粘到这里（已有预设会自动帮你填好）：' }),
+      artistTa,
       nameInput,
       el('div', { class: 'nal-btn-row' }, [
         el('button', {
@@ -661,9 +682,11 @@
     else { const p = document.getElementById('nai-artist-lib-panel'); if (p) p.remove(); }
   }
 
+  const FAB_ICON_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.2" cy="10.2" r="6.2"/><line x1="14.8" y1="14.8" x2="20.5" y2="20.5"/><path d="M7.6 10.2h5.2M10.2 7.6v5.2" stroke-width="1.2" opacity=".65"/></svg>';
+
   function mountFab() {
     if (document.getElementById('nai-artist-lib-fab')) return;
-    const fab = el('button', { id: 'nai-artist-lib-fab', title: 'NAI 画师串解析 & 管理器', text: '🎨', onclick: togglePanel });
+    const fab = el('button', { id: 'nai-artist-lib-fab', title: 'NAI 画师串解析 & 管理器', html: FAB_ICON_SVG, onclick: togglePanel });
     document.body.appendChild(fab);
   }
 
