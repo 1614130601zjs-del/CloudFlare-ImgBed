@@ -3,18 +3,20 @@
  * 跟 diy-studio.js 一样的路子：不碰图床自带的 Vue 代码，自己起一个悬浮面板。
  *
  * 功能：
- *  1. 解析一张图(图床链接 / 本地上传)里 NAI 写进 PNG 的生成参数(Comment 等文本块)
+ *  1. 解析一张图(图床链接 / 本地上传)里的生成参数：先试 PNG 文本块(tEXt/zTXt/iTXt)，没有的话
+ *     再试"隐写"编码(藏在像素 alpha 通道最低位，拾帧/NAI 新版基本都走这条路，参照
+ *     Akegarasu/stable-diffusion-inspector 的解码规则实现)
  *  2. 展示：正向提示词(完整) / 负向提示词(完整) / 基本参数(只读，含 Vibe 强度，不展开参考图编码)
  *  3. 画师串预设库：手动从正向提示词里挑一段存成画师串预设，以这张图为封面；下次解析到同一套画师串会自动匹配
  *
  * 用法：跟 diy-studio.js 一样扔进部署好的静态文件里，再在 index.html 加一行：
- *   <script src="/nai-artist-lib.js?v=2" defer></script>
+ *   <script src="/nai-artist-lib.js?v=3" defer></script>
  */
 (function () {
   'use strict';
 
-  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.1') return;
-  window.__NAI_ARTIST_LIB_VERSION__ = '1.1';
+  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.2') return;
+  window.__NAI_ARTIST_LIB_VERSION__ = '1.2';
 
   const LS_KEY = 'nai_artist_lib_presets_v1';
   const DB_NAME = 'NaiArtistLibDB';
@@ -343,12 +345,97 @@
     return result;
   }
 
+  async function gunzip(bytes) {
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('当前浏览器不支持解压 gzip 数据(DecompressionStream 不可用)');
+    }
+    const ds = new DecompressionStream('gzip');
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    const buf = await new Response(stream).arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  // NAI(至少新版本)并不总是把生成参数写进 PNG 文本块里，而是"隐写"进每个像素 alpha 通道的最低位——
+  // 这是社区常见的 stealth pnginfo 方案，跟 Akegarasu/stable-diffusion-inspector 用的是同一套编码规则，
+  // 为了跟它读出来的结果保持一致，这里的取值顺序、魔数、长度字段都照着它的实现对齐。
+  async function decodeStealthPng(blob) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = url;
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error('隐写解析：图片加载失败'));
+      });
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true, alpha: true });
+      ctx.drawImage(img, 0, 0);
+      const { width, height, data } = ctx.getImageData(0, 0, img.naturalWidth, img.naturalHeight);
+
+      // 取每个像素 alpha 通道的最低位；遍历顺序是"列优先"(x 在外层、y 在内层)，这个顺序跟编码端对齐，不能随便换
+      const bits = new Uint8Array(width * height);
+      let bi = 0;
+      for (let x = 0; x < width; x++) {
+        for (let y = 0; y < height; y++) {
+          bits[bi++] = data[(y * width + x) * 4 + 3] & 1;
+        }
+      }
+
+      let pos = 0;
+      const readByte = () => {
+        let byte = 0;
+        for (let i = 0; i < 8; i++) byte |= bits[pos++] << (7 - i);
+        return byte;
+      };
+      const readBytes = n => {
+        const out = new Uint8Array(n);
+        for (let i = 0; i < n; i++) out[i] = readByte();
+        return out;
+      };
+
+      const magic = 'stealth_pngcomp';
+      if (bits.length < magic.length * 8) return null;
+      const magicStr = String.fromCharCode(...readBytes(magic.length));
+      if (magicStr !== magic) return null; // 没有这种隐写数据，不是 NAI 这种格式
+
+      const bitLength = new DataView(readBytes(4).buffer).getUint32(0, false);
+      const payload = readBytes(Math.ceil(bitLength / 8));
+      const inflated = await gunzip(payload);
+      return JSON.parse(new TextDecoder('utf-8').decode(inflated));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   async function parseNaiPng(arrayBuffer) {
     const chunks = readPngChunks(arrayBuffer);
-    const textChunks = await decodeTextChunks(chunks);
-    const parsed = buildParsedResult(textChunks);
+    let textChunks = await decodeTextChunks(chunks);
+    let parsed = buildParsedResult(textChunks);
+    let viaStealth = false;
+
+    if (!textChunks['Comment'] && !textChunks['Description']) {
+      // 普通文本块里没找到生成信息，很可能是走的"隐写"编码，再从像素里挖一次
+      try {
+        const stealth = await decodeStealthPng(new Blob([arrayBuffer]));
+        if (stealth && typeof stealth === 'object') {
+          const stealthChunks = {};
+          for (const k of Object.keys(stealth)) {
+            stealthChunks[k] = typeof stealth[k] === 'string' ? stealth[k] : JSON.stringify(stealth[k]);
+          }
+          textChunks = stealthChunks;
+          parsed = buildParsedResult(textChunks);
+          viaStealth = true;
+        }
+      } catch (e) {
+        console.warn('[NaiArtistLib] 隐写元数据解析失败:', e);
+      }
+    }
+
+    parsed.viaStealth = viaStealth;
     if (!parsed.hasAnyMetadata) {
-      throw new Error('这张图里没读到任何文本元数据块——要么本来就不是 NAI 直接出的图，要么在存进图床之前已经被压缩/转码过，元数据被抹掉了');
+      throw new Error('这张图里没读到任何元数据(普通文本块、隐写编码两种都试过了)——要么本来就不是 NAI 直接出的图，要么存进图床之前已经被压缩/转码过，元数据被抹掉了');
     }
     return parsed;
   }
@@ -557,6 +644,10 @@
     const wrap = el('div', { class: 'nal-result' });
 
     const matched = findMatchingPreset(parsed.positive);
+
+    if (parsed.viaStealth) {
+      wrap.appendChild(el('div', { class: 'nal-hint', text: '（这张图的元数据没走普通文本块，是从像素隐写里解出来的——拾帧/NAI 新版基本都这样，正常现象）' }));
+    }
 
     const posTa = el('textarea', { class: 'nal-ta', rows: 5 });
     posTa.value = parsed.positive;
