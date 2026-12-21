@@ -1,5 +1,5 @@
 /*!
- * 图床表情包专栏 v1.0 (适配 CloudFlare-ImgBed / Sanyue-ImgHub)
+ * 图床表情包专栏 v1.1 (适配 CloudFlare-ImgBed / Sanyue-ImgHub)
  * 独立注入脚本，不依赖站点前端源码：
  * - 悬浮按钮（右下角）打开面板
  * - 支持多选图片直接上传到本站 /upload 接口（可选 uploadFolder 分组目录）
@@ -7,12 +7,14 @@
  * - 每条记录可编辑「名称」「画面描述/情绪」
  * - 一键复制 / 下载 为 `名称 | 描述 | 链接`（或 `名称 | 链接`）格式的 txt，
  *   可直接用「小手机表情包管理器」的「导入 TXT」功能导入对应分组
+ * v1.1: 已登录管理员时自动用登录会话上传，不用再填密码/Token（带 credentials:'include'，
+ *   命中后台 admin session 即可直接通过鉴权），密码/Token 收进「高级设置」仅作兜底
  */
 (function () {
   'use strict';
 
-  if (window.__IMGBED_STICKER_COLUMN_VERSION__ === '1.0') return;
-  window.__IMGBED_STICKER_COLUMN_VERSION__ = '1.0';
+  if (window.__IMGBED_STICKER_COLUMN_VERSION__ === '1.1') return;
+  window.__IMGBED_STICKER_COLUMN_VERSION__ = '1.1';
 
   const CFG_KEY = 'imgbed_sticker_column_cfg_v1';
 
@@ -41,6 +43,8 @@
     let uploadUrl = location.origin + '/upload';
     const headers = {};
     const qs = [];
+    // 优先靠已登录的管理员会话鉴权（随 fetch 自动带上登录 cookie，不用填密码/Token）；
+    // 只有手动填了密码/Token 时才额外带上，作为会话失效时的兜底。
     if (cfg.authType === 'authCode' && cfg.token) qs.push(`authCode=${encodeURIComponent(cfg.token)}`);
     else if (cfg.authType === 'bearer' && cfg.token) headers['Authorization'] = `Bearer ${cfg.token}`;
     const folder = sanitizeFolderSeg(cfg.folder);
@@ -49,7 +53,10 @@
 
     const fd = new FormData();
     fd.append('file', file);
-    const res = await fetch(uploadUrl, { method: 'POST', headers, body: fd });
+    const res = await fetch(uploadUrl, { method: 'POST', headers, body: fd, credentials: 'include' });
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`未授权 (${res.status})，请确认已登录管理员账号，或在「高级设置」里填一次上传密码/Token`);
+    }
     if (!res.ok) {
       const t = await res.text().catch(() => '');
       throw new Error(`上传失败 (${res.status}): ${t.slice(0, 80)}`);
@@ -130,18 +137,22 @@
         <div class="hd"><b>表情包专栏 · 批量编辑</b><button class="x" id="closeBtn">×</button></div>
         <div class="body">
           <div class="row">
-            <select id="authType" class="btn">
-              <option value="authCode">上传密码</option>
-              <option value="bearer">API Token</option>
-            </select>
-            <input type="password" id="token" placeholder="上传密码 / Token" style="flex:1;min-width:120px;">
-          </div>
-          <div class="row">
             <input type="text" id="folder" placeholder="上传目录(可选，如 柴犬)" style="flex:1;min-width:120px;">
             <button class="btn" id="pickBtn">📁 选图上传</button>
             <input type="file" id="fileInput" multiple accept="image/*" style="display:none;">
             <button class="btn" id="pasteBtn">＋ 粘贴已有链接</button>
           </div>
+          <div class="hint">已登录管理员的话直接传就行，不用填密码/Token。</div>
+          <details style="margin:4px 0 8px;">
+            <summary style="cursor:pointer;font-size:11.5px;color:#8a92a0;">高级设置（会话失效时的兜底，通常不用管）</summary>
+            <div class="row" style="margin-top:6px;">
+              <select id="authType" class="btn">
+                <option value="authCode">上传密码</option>
+                <option value="bearer">API Token</option>
+              </select>
+              <input type="password" id="token" placeholder="上传密码 / Token（留空=用登录会话）" style="flex:1;min-width:160px;">
+            </div>
+          </details>
           <div class="hint">多选上传或粘贴链接后，在下面填写「名称」与「画面描述/情绪」，即可一键导出成 小手机表情包管理器 可直接导入的格式。</div>
           <div class="list" id="list"></div>
         </div>
