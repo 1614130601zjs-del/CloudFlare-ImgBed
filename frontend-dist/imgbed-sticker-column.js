@@ -139,7 +139,7 @@
           <div class="row">
             <input type="text" id="folder" placeholder="上传目录(可选，如 柴犬)" style="flex:1;min-width:120px;">
             <button class="btn" id="pickBtn">📁 选图上传</button>
-            <input type="file" id="fileInput" multiple accept="image/*" style="display:none;">
+            <input type="file" id="fileInput" multiple style="display:none;">
             <button class="btn" id="pasteBtn">＋ 粘贴已有链接</button>
           </div>
           <div class="hint">已登录管理员的话直接传就行，不用填密码/Token。</div>
@@ -191,7 +191,7 @@
     const fileInput = shadowRoot.getElementById('fileInput');
     shadowRoot.getElementById('pickBtn').onclick = () => fileInput.click();
     fileInput.onchange = async (e) => {
-      const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/'));
+      const files = Array.from(e.target.files || []).filter(f => f.type.startsWith('image/') || !f.type || /\.(gif|png|jpe?g|webp|bmp)$/i.test(f.name));
       fileInput.value = '';
       if (!files.length) return;
       let ok = 0, fail = 0;
