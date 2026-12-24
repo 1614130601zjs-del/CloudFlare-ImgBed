@@ -78,7 +78,7 @@
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || '创建失败');
         const link = location.origin + location.pathname + '#view-once=' + payload.id;
-        result.textContent = '已创建：' + (payload.unlimited ? '不限查看次数' : '总名额 ' + (payload.max || Number(host.querySelector('#vo-count').value) || 1) + ' 次') + '。分享链接：' + link;
+        result.textContent = '分享链接已生成：' + link;
         const copy = document.createElement('button');
         copy.type='button'; copy.textContent='复制链接'; copy.style.cssText='display:block;margin-top:9px;padding:7px 12px;border:0;border-radius:8px;background:#252a33;color:white';
         copy.onclick = async () => { try { await navigator.clipboard.writeText(link); copy.textContent='已复制'; } catch (_) { prompt('复制阅图链接',link); } };
@@ -198,7 +198,7 @@
       .then(async response=>{
         const payload=await response.json();
         if(!response.ok||!payload.ok)throw new Error(payload.error||'分享已失效');
-        if(!payload.unlimited && payload.used>=payload.max)throw new Error('这张图片的查看名额已用完');
+        if(!payload.unlimited && payload.used>=payload.max)throw new Error('这条阅图分享暂时无法查看');
         unlimited=payload.unlimited===true;
         mode=payload.mode==='timer'?'timer':'hold';
         blur=['light','medium','heavy','solid'].includes(payload.blur)?payload.blur:'heavy';
@@ -208,7 +208,7 @@
         button.textContent=mode==='hold'?'按住查看':'点击查看 3 秒';
         button.style.display='inline-block';
         img.style.display='block';
-        showMessage(payload.unlimited?'不限查看次数。':(payload.max-payload.used)+' 个查看名额剩余。每个浏览器只能查看一次。');
+        showMessage(mode==='hold'?'按住按钮查看图片，松开后自动隐藏。':'点击按钮查看图片，图片会自动隐藏。');
 
         if(mode==='hold'){
           button.addEventListener('pointerdown',e=>{
