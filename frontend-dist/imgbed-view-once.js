@@ -93,22 +93,22 @@
     if (used >= data.max) { button.disabled=true; button.textContent='查看次数已用完'; showMessage('这个浏览器已经看过这张图片了。'); return; }
     img.src=data.url;
     let active=false,timer=null,counted=false;
-    const hide=()=>{active=false;img.classList.remove('revealed');if(timer)clearTimeout(timer);};
+    const hide=()=>{active=false;img.classList.remove('revealed');if(timer)clearTimeout(timer);if(counted){button.disabled=true;button.textContent='已查看';showMessage('本浏览器已记录查看，不能再次打开。');}};
     const reveal=()=>{
       if(active)return;
       active=true;img.classList.add('revealed');
       if(!counted){const s=readStore();s[data.id]=Math.min(data.max,Number(s[data.id]||0)+1);saveStore(s);counted=true;}
-      if(data.mode==='timer'){button.textContent='已显示';timer=setTimeout(()=>{hide();button.textContent='再看一次';},3000);}
+      if(data.mode==='timer'){button.textContent='已显示';timer=setTimeout(hide,3000);}
     };
     if(data.mode==='hold'){
       button.textContent='按住查看';
       button.addEventListener('pointerdown',e=>{e.preventDefault();reveal();});
       ['pointerup','pointercancel','pointerleave','lostpointercapture'].forEach(type=>button.addEventListener(type,hide));
-      showMessage('长按图片按钮显示，松开立即隐藏。');
+      showMessage('长按图片按钮显示，松开立即隐藏；每个浏览器只能查看一次。');
     }else{
       button.textContent='点击查看 3 秒';
       button.addEventListener('click',()=>{if(!active)reveal();});
-      showMessage('点击后显示 3 秒，时间到自动隐藏。');
+      showMessage('点击后显示 3 秒，时间到自动隐藏；每个浏览器只能查看一次。');
     }
     img.addEventListener('contextmenu',e=>e.preventDefault());
     img.addEventListener('dragstart',e=>e.preventDefault());
