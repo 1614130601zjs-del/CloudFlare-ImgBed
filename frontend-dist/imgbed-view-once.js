@@ -44,7 +44,6 @@
         </div>
         <label>可查看次数</label><select id="vo-count"><option value="1" selected>1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="unlimited">不限次数</option></select>
         <label>显示方式</label><select id="vo-mode"><option value="hold">长按显示，松手隐藏</option><option value="timer" selected>点击显示 3 秒</option></select>
-        <label>隐藏模糊程度</label><select id="vo-blur"><option value="light">轻度模糊</option><option value="medium">中度模糊</option><option value="heavy" selected>重度模糊</option><option value="solid">完全遮蔽（纯色）</option></select>
         <div class="vo-actions"><button class="vo-secondary" id="vo-cancel" type="button">取消</button><button id="vo-create" type="button">生成分享链接</button></div>
         <div class="vo-result" id="vo-result"></div>
         <div class="vo-hint">限次分享按浏览器计数；不限次数分享不扣减名额。链接有效期 30 天。</div>
@@ -101,7 +100,7 @@
         const response = await fetch('/api/view-once', {
           method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action:'create', url:imageUrl, title:host.querySelector('#vo-title').value.trim(), coverUrl:disguiseEnabled ? coverUrl : '', coverBlur:host.querySelector('#vo-cover-blur').value, max:host.querySelector('#vo-count').value === 'unlimited' ? 'unlimited' : Number(host.querySelector('#vo-count').value || 1), mode:host.querySelector('#vo-mode').value, blur:host.querySelector('#vo-blur').value })
+          body: JSON.stringify({ action:'create', url:imageUrl, title:host.querySelector('#vo-title').value.trim(), coverUrl:disguiseEnabled ? coverUrl : '', coverBlur:host.querySelector('#vo-cover-blur').value, max:host.querySelector('#vo-count').value === 'unlimited' ? 'unlimited' : Number(host.querySelector('#vo-count').value || 1), mode:host.querySelector('#vo-mode').value })
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || '创建失败');
@@ -129,9 +128,9 @@
     host.innerHTML = `
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
-        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{display:block;max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:blur(var(--vo-blur,48px))}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
+        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{display:block;max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:none!important}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1;visibility:visible}
-        #imgbed-viewer-overlay,#imgbed-viewer-overlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-tap-highlight-color:transparent}#imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+        #imgbed-viewer-overlay,#imgbed-viewer-overlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-tap-highlight-color:transparent}#imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
         html:not(.dark) #imgbed-viewer-overlay{background:#f4f5f7;color:#242833}html:not(.dark) #imgbed-viewer-overlay .vo-trigger{background:#fff;color:#242833;border-color:#c8cdd6}html:not(.dark) #imgbed-viewer-overlay .vo-message{color:#626a78}html.dark #imgbed-viewer-overlay{background:#101116;color:#f4f5f7}html.dark #imgbed-viewer-overlay .vo-trigger{background:#252a34;color:#fff;border-color:#697080}html.dark #imgbed-viewer-overlay .vo-message{color:#aeb4c0}
       </style>
@@ -161,7 +160,6 @@
     }
 
     let mode='hold';
-    let blur='heavy';
     let unlimited=false;
     let active=false;
     let pressed=false;
@@ -178,8 +176,6 @@
         coverImg.style.display='block';
       }else{
         coverImg.style.display='none';
-        applyBlur(blur,img);
-        img.style.display='block';
       }
       if(timer){clearTimeout(timer);timer=null;}
       if(consumed){
@@ -266,7 +262,6 @@
         if(!payload.unlimited && payload.used>=payload.max)throw new Error('这条阅图分享暂时无法查看');
         unlimited=payload.unlimited===true;
         mode=payload.mode==='timer'?'timer':'hold';
-        blur=['light','medium','heavy','solid'].includes(payload.blur)?payload.blur:'heavy';
         coverUrl=typeof payload.coverUrl==='string'?payload.coverUrl:'';
         coverBlur=['light','medium','heavy','solid'].includes(payload.coverBlur)?payload.coverBlur:'heavy';
         titleNode.textContent=payload.title || '阅图';
@@ -303,13 +298,7 @@
           };
           window.addEventListener('pointerup',release,true);
           window.addEventListener('pointercancel',release,true);
-          button.addEventListener('lostpointercapture',()=>{
-            if(pressed){
-              pressed=false;
-              activePointerId=null;
-              if(active)hide();
-            }
-          });
+          button.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
           button.addEventListener('contextmenu',e=>e.preventDefault());
           button.addEventListener('selectstart',e=>e.preventDefault());
           button.addEventListener('dragstart',e=>e.preventDefault());
