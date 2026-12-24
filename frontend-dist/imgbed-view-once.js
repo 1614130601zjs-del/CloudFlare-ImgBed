@@ -35,11 +35,11 @@
       <section class="vo-card" role="dialog" aria-modal="true" aria-label="阅图">
         <div class="vo-head"><span>◉ 阅图</span><button class="vo-close" type="button" aria-label="关闭">×</button></div>
         <label>图片链接</label><input id="vo-url" type="url" placeholder="粘贴已上传图片的链接">
-        <label>允许查看次数（本浏览器）</label><select id="vo-count"><option value="1">1 次</option><option value="3" selected>3 次</option><option value="5">5 次</option><option value="10">10 次</option></select>
+        <label>总查看名额（不同浏览器各可查看一次）</label><select id="vo-count"><option value="1">1 次</option><option value="3" selected>3 次</option><option value="5">5 次</option><option value="10">10 次</option></select>
         <label>显示方式</label><select id="vo-mode"><option value="hold">长按显示，松手隐藏</option><option value="timer">点击显示 3 秒</option></select>
         <div class="vo-actions"><button class="vo-secondary" id="vo-cancel" type="button">取消</button><button id="vo-create" type="button">生成分享链接</button></div>
         <div class="vo-result" id="vo-result"></div>
-        <div class="vo-hint">轻量体验版：查看记录保存在打开链接的浏览器中，不同设备之间不共享次数。</div>
+        <div class="vo-hint">每个浏览器只能查看一次；名额由服务器统一记录。链接有效期 30 天。</div>
       </section>`;
     document.body.appendChild(host);
     const close = () => host.classList.remove('open');
@@ -50,15 +50,24 @@
       const imageUrl = host.querySelector('#vo-url').value.trim();
       try { const parsed = new URL(imageUrl); if (!/^https?:$/.test(parsed.protocol)) throw new Error(); }
       catch (_) { alert('请填写有效的图片链接'); return; }
-      const data = { v:1, id: Math.random().toString(36).slice(2,10), url:imageUrl, max:Number(host.querySelector('#vo-count').value), mode:host.querySelector('#vo-mode').value };
-      const link = location.origin + location.pathname + '#view-once=' + encode(data);
       const result = host.querySelector('#vo-result');
       result.style.display = 'block';
-      result.textContent = link;
-      const copy = document.createElement('button');
-      copy.type='button'; copy.textContent='复制链接'; copy.style.cssText='display:block;margin-top:9px;padding:7px 12px;border:0;border-radius:8px;background:#252a33;color:white';
-      copy.onclick = async () => { try { await navigator.clipboard.writeText(link); copy.textContent='已复制'; } catch (_) { prompt('复制阅图链接',link); } };
-      result.appendChild(copy);
+      result.textContent = '正在创建阅图链接…';
+      try {
+        const response = await fetch('/api/view-once', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action:'create', url:imageUrl, max:Number(host.querySelector('#vo-count').value), mode:host.querySelector('#vo-mode').value })
+        });
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || '创建失败');
+        const link = location.origin + location.pathname + '#view-once=' + payload.id;
+        result.textContent = link;
+        const copy = document.createElement('button');
+        copy.type='button'; copy.textContent='复制链接'; copy.style.cssText='display:block;margin-top:9px;padding:7px 12px;border:0;border-radius:8px;background:#252a33;color:white';
+        copy.onclick = async () => { try { await navigator.clipboard.writeText(link); copy.textContent='已复制'; } catch (_) { prompt('复制阅图链接',link); } };
+        result.appendChild(copy);
+      } catch (error) { result.textContent = '创建失败：' + error.message; }
     };
     return host;
   }
@@ -69,10 +78,8 @@
   }
   window.addEventListener('imgbed:open-view-once', openComposer);
 
-  function renderViewer(data) {
-    if (!data || data.v !== 1 || !/^https?:$/.test(new URL(data.url).protocol)) return;
-    const prior = readStore();
-    const used = Number(prior[data.id] || 0);
+  function renderViewer(id) {
+    if (!/^[a-zA-Z0-9_-]{8,80}$/.test(id)) return;
     const host = document.createElement('div');
     host.id = 'imgbed-viewer-overlay';
     host.innerHTML = `
@@ -84,40 +91,86 @@
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
       </style>
       <div style="font-size:18px;margin-bottom:18px">阅图</div>
-      <img class="vo-image" alt="阅后即隐图片" draggable="false">
-      <button class="vo-trigger" type="button"></button>
-      <div class="vo-message"></div>`;
+      <div class="vo-message">正在检查分享状态…</div>
+      <img class="vo-image" alt="阅后即隐图片" draggable="false" style="display:none">
+      <button class="vo-trigger" type="button" style="display:none"></button>`;
     document.body.appendChild(host);
     const img=host.querySelector('img'), button=host.querySelector('button'), message=host.querySelector('.vo-message');
     const showMessage = text => { message.textContent=text; };
-    if (used >= data.max) { button.disabled=true; button.textContent='查看次数已用完'; showMessage('这个浏览器已经看过这张图片了。'); return; }
-    img.src=data.url;
-    let active=false,timer=null,counted=false;
-    const hide=()=>{active=false;img.classList.remove('revealed');if(timer)clearTimeout(timer);if(counted){button.disabled=true;button.textContent='已查看';showMessage('本浏览器已记录查看，不能再次打开。');}};
-    const reveal=()=>{
-      if(active)return;
-      active=true;img.classList.add('revealed');
-      if(!counted){const s=readStore();s[data.id]=Math.min(data.max,Number(s[data.id]||0)+1);saveStore(s);counted=true;}
-      if(data.mode==='timer'){button.textContent='已显示';timer=setTimeout(hide,3000);}
-    };
-    if(data.mode==='hold'){
-      button.textContent='按住查看';
-      button.addEventListener('pointerdown',e=>{e.preventDefault();reveal();});
-      ['pointerup','pointercancel','pointerleave','lostpointercapture'].forEach(type=>button.addEventListener(type,hide));
-      showMessage('长按图片按钮显示，松开立即隐藏；每个浏览器只能查看一次。');
-    }else{
-      button.textContent='点击查看 3 秒';
-      button.addEventListener('click',()=>{if(!active)reveal();});
-      showMessage('点击后显示 3 秒，时间到自动隐藏；每个浏览器只能查看一次。');
+    const viewerKey = 'imgbed_viewer_' + id;
+    let viewerId = localStorage.getItem(viewerKey);
+    if (!viewerId) {
+      viewerId = (crypto.randomUUID ? crypto.randomUUID().replace(/-/g,'') : Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));
+      localStorage.setItem(viewerKey, viewerId);
     }
+    fetch('/api/view-once?id=' + encodeURIComponent(id), { credentials:'same-origin', cache:'no-store' })
+      .then(async response => {
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || '分享已失效');
+        if (payload.used >= payload.max) throw new Error('这张图片的查看名额已用完');
+        host.dataset.mode = 'ready';
+        img.style.display='block'; button.style.display='inline-block';
+        button.textContent = payload.mode === 'hold' ? '按住查看' : '点击查看 3 秒';
+        showMessage(payload.max - payload.used + ' 个查看名额剩余。每个浏览器只能查看一次。');
+      })
+      .catch(error => { button.disabled=true; showMessage(error.message); });
+
+    let active=false, timer=null, pressed=false, consumed=false;
+    const hide=()=>{
+      active=false; img.classList.remove('revealed');
+      if(timer) clearTimeout(timer);
+      if(consumed){button.disabled=true;button.textContent='已查看';showMessage('本浏览器已查看，图片已隐藏。');}
+    };
+    const reveal=async()=>{
+      if(active || consumed || button.disabled) return;
+      button.disabled=true;
+      try {
+        const response=await fetch('/api/view-once', {
+          method:'POST', credentials:'same-origin',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({action:'reveal',id,viewerId})
+        });
+        const payload=await response.json();
+        if(!response.ok || !payload.ok) throw new Error(payload.error || '无法查看');
+        consumed=true;
+        img.src=payload.url;
+        await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('图片加载失败'));});
+        if(host.dataset.mode !== 'ready') return;
+        if(payload.mode === 'hold' && !pressed) { hide(); return; }
+        active=true;img.classList.add('revealed');
+        if(payload.mode==='timer'){
+          button.textContent='已显示';
+          timer=setTimeout(hide,3000);
+        } else {
+          button.disabled=false;
+        }
+      } catch(error) {
+        button.disabled=false;
+        showMessage(error.message);
+      }
+    };
+    const initMode=async()=>{
+      try {
+        const response=await fetch('/api/view-once?id='+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store'});
+        const payload=await response.json();
+        if(!response.ok || !payload.ok) return;
+        if(payload.mode==='hold'){
+          button.addEventListener('pointerdown',e=>{e.preventDefault();pressed=true;reveal();});
+          ['pointerup','pointercancel','pointerleave','lostpointercapture'].forEach(type=>button.addEventListener(type,()=>{pressed=false;hide();}));
+        } else {
+          button.addEventListener('click',()=>reveal());
+        }
+      } catch (_) {}
+    };
+    initMode();
     img.addEventListener('contextmenu',e=>e.preventDefault());
     img.addEventListener('dragstart',e=>e.preventDefault());
   }
 
   function checkShare() {
-    const match=location.hash.match(/^#view-once=(.+)$/);
+    const match=location.hash.match(/^#view-once=([a-zA-Z0-9_-]+)$/);
     if(!match)return;
-    try{renderViewer(decode(match[1]));}
+    try{renderViewer(match[1]);}
     catch(_){alert('阅图链接无效或已损坏');}
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',checkShare);else checkShare();
