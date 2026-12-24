@@ -8,8 +8,8 @@
 (function () {
   'use strict';
 
-  if (window.__INS_DIY_STUDIO_VERSION__ === '3.0') return;
-  window.__INS_DIY_STUDIO_VERSION__ = '3.0';
+  if (window.__INS_DIY_STUDIO_VERSION__ === '3.1') return;
+  window.__INS_DIY_STUDIO_VERSION__ = '3.1';
 
   const STORAGE_KEY = 'ins_diy_studio_config_v1';
   const DB_NAME = 'InsDiyStudioDB';
@@ -823,13 +823,93 @@
           padding: 10px; border-radius: 12px; background: rgba(255,255,255,0.68);
           border: 1px solid rgba(148,156,170,0.2); margin-bottom: 8px;
         }
+
+        /* ===== Follow the site's dark-mode switch ===== */
+        :host-context(html.dark) .fab {
+          background: rgba(35, 37, 42, 0.9);
+          border-color: rgba(255, 255, 255, 0.12);
+          color: #e7e9ee;
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+        }
+        :host-context(html.dark) .fab:hover { background: rgba(48, 51, 58, 0.96); }
+        :host-context(html.dark) .fab-dot { background: #aeb5c2; }
+        :host-context(html.dark) .drawer {
+          background: rgba(29, 31, 36, 0.94);
+          border-color: rgba(255, 255, 255, 0.12);
+          box-shadow: 0 24px 60px rgba(0, 0, 0, 0.48);
+          color: #e5e7eb;
+        }
+        :host-context(html.dark) .drawer-backdrop { background: rgba(0, 0, 0, 0.42); }
+        :host-context(html.dark) .header { border-bottom-color: rgba(255, 255, 255, 0.09); }
+        :host-context(html.dark) .header-title,
+        :host-context(html.dark) .preset-name { color: #edf0f5; }
+        :host-context(html.dark) .header-sub,
+        :host-context(html.dark) .preset-desc,
+        :host-context(html.dark) .val { color: #929baa; }
+        :host-context(html.dark) .close-btn {
+          background: rgba(255, 255, 255, 0.1);
+          color: #d5dae3;
+        }
+        :host-context(html.dark) .tabs { background: rgba(12, 14, 18, 0.42); }
+        :host-context(html.dark) .tab { color: #a1a9b6; }
+        :host-context(html.dark) .tab.active {
+          background: #3b3f48;
+          color: #f5f6f8;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
+        }
+        :host-context(html.dark) .label { color: #c2c8d2; }
+        :host-context(html.dark) .preset-card {
+          background: rgba(255, 255, 255, 0.045);
+          border-color: rgba(255, 255, 255, 0.12);
+        }
+        :host-context(html.dark) .preset-card.active {
+          background: rgba(255, 255, 255, 0.11);
+          border-color: #aeb6c4;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+        }
+        :host-context(html.dark) input[type="text"],
+        :host-context(html.dark) textarea {
+          background: rgba(10, 12, 16, 0.56);
+          border-color: rgba(255, 255, 255, 0.15);
+          color: #e5e7eb;
+          color-scheme: dark;
+        }
+        :host-context(html.dark) input::placeholder,
+        :host-context(html.dark) textarea::placeholder { color: #788292; }
+        :host-context(html.dark) input[type="range"] { accent-color: #c1c8d4; }
+        :host-context(html.dark) .chip {
+          background: rgba(255, 255, 255, 0.06);
+          border-color: rgba(255, 255, 255, 0.14);
+          color: #cbd1db;
+        }
+        :host-context(html.dark) .row { border-bottom-color: rgba(255, 255, 255, 0.08); }
+        :host-context(html.dark) .btn {
+          background: rgba(255, 255, 255, 0.07);
+          border-color: rgba(255, 255, 255, 0.15);
+          color: #e1e5ec;
+        }
+        :host-context(html.dark) .btn.primary {
+          background: #d9dee7;
+          border-color: #d9dee7;
+          color: #20232a;
+        }
+        :host-context(html.dark) .btn.danger { color: #e39a9a; border-color: rgba(227, 154, 154, 0.3); }
+        :host-context(html.dark) .footer-bar {
+          background: rgba(12, 14, 18, 0.46);
+          border-top-color: rgba(255, 255, 255, 0.09);
+        }
+        :host-context(html.dark) .sticker-item {
+          background: rgba(255, 255, 255, 0.055);
+          border-color: rgba(255, 255, 255, 0.12);
+        }
+        :host-context(html.dark) .toast { background: rgba(235, 238, 244, 0.94); color: #20232a; }
       </style>
 
       <div class="drawer-backdrop" id="backdrop"></div>
       <div class="drawer" id="drawer">
         <div class="header">
           <div>
-            <div class="header-title">INS STUDIO <span style="font-size:10px;font-weight:400;color:#8a92a0;">v3</span></div>
+            <div class="header-title">INS STUDIO <span style="font-size:10px;font-weight:400;color:#8a92a0;">v3.1</span></div>
             <div class="header-sub">实时排版 · 背景 · CSS 调试</div>
           </div>
           <button class="close-btn" id="closeBtn" title="收起">×</button>
