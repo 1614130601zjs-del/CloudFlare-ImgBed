@@ -43,7 +43,7 @@
           <label>伪装封面模糊程度</label><select id="vo-cover-blur"><option value="light">轻度模糊</option><option value="medium">中度模糊</option><option value="heavy" selected>重度模糊</option><option value="solid">完全遮蔽（纯色）</option></select>
         </div>
         <label>可查看次数</label><select id="vo-count"><option value="1" selected>1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="unlimited">不限次数</option></select>
-        <label>显示方式</label><select id="vo-mode"><option value="hold">长按显示，松手隐藏</option><option value="timer">点击显示 3 秒</option></select>
+        <label>显示方式</label><select id="vo-mode"><option value="hold">长按显示，松手隐藏</option><option value="timer" selected>点击显示 3 秒</option></select>
         <label>隐藏模糊程度</label><select id="vo-blur"><option value="light">轻度模糊</option><option value="medium">中度模糊</option><option value="heavy" selected>重度模糊</option><option value="solid">完全遮蔽（纯色）</option></select>
         <div class="vo-actions"><button class="vo-secondary" id="vo-cancel" type="button">取消</button><button id="vo-create" type="button">生成分享链接</button></div>
         <div class="vo-result" id="vo-result"></div>
@@ -129,7 +129,7 @@
     host.innerHTML = `
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
-        #imgbed-viewer-overlay .vo-image{max-width:100%;max-height:78vh;object-fit:contain;filter:blur(var(--vo-blur,48px));opacity:.45;transition:filter .12s,opacity .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image.vo-solid{visibility:hidden}
+        #imgbed-viewer-overlay .vo-image{max-width:100%;max-height:78vh;object-fit:contain;filter:blur(var(--vo-blur,48px));opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image.vo-cover{transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid{visibility:hidden}
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1;visibility:visible}
         #imgbed-viewer-overlay,#imgbed-viewer-overlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-tap-highlight-color:transparent}#imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
@@ -174,6 +174,7 @@
       if(coverUrl){
         img.src=coverUrl;
         applyBlur(coverBlur);
+        img.classList.add('vo-cover');
         img.style.display='block';
       }else{
         if(blur==='solid')img.classList.add('vo-solid');
@@ -210,9 +211,16 @@
           img.onerror=()=>reject(new Error('图片加载失败'));
         });
         realUrl=payload.url;
-        applyBlur(blur);
+        const originalImage=new Image();
+        const originalLoaded=new Promise((resolve,reject)=>{
+          originalImage.onload=resolve;
+          originalImage.onerror=()=>reject(new Error('原图加载失败'));
+        });
+        originalImage.src=realUrl;
+        if(!(originalImage.complete&&originalImage.naturalWidth>0))await originalLoaded;
+        img.classList.remove('vo-cover','vo-solid');
         img.src=realUrl;
-        if(!(img.complete&&img.naturalWidth>0))await loaded;
+        img.style.display='block';
         active=true;
         img.classList.add('revealed');
         if(mode==='hold'){
@@ -227,6 +235,7 @@
         if(coverUrl){
           img.src=coverUrl;
           applyBlur(coverBlur);
+          img.classList.add('vo-cover');
           img.style.display='block';
         }
         if(!consumed){
@@ -255,9 +264,11 @@
         if(coverUrl){
           applyBlur(coverBlur);
           img.src=coverUrl;
+          img.classList.add('vo-cover');
           img.style.display='block';
         }else{
           applyBlur(blur);
+          img.classList.remove('vo-cover');
           if(blur==='solid')img.classList.add('vo-solid');
           img.style.display='none';
         }
