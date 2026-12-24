@@ -152,7 +152,7 @@
     let coverBlur='heavy';
     let realUrl='';
     const blurPixels={light:8,medium:24,heavy:48,solid:0};
-    const applyBlur=(value,target=img)=>{target.style.setProperty(value===coverBlur?'--vo-cover-blur':'--vo-blur',blurPixels[value]+'px'); if(value==='solid')target.classList.add('vo-solid');else target.classList.remove('vo-solid');};
+    const applyBlur=(value,target=img)=>{target.style.setProperty(target===coverImg?'--vo-cover-blur':'--vo-blur',blurPixels[value]+'px'); if(value==='solid')target.classList.add('vo-solid');else target.classList.remove('vo-solid');};
     const viewerKey='imgbed_viewer_'+id;
     let viewerId=localStorage.getItem(viewerKey);
     if(!viewerId){
