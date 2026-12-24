@@ -31,7 +31,7 @@ export async function onRequestGet(context) {
     if (!/^[a-zA-Z0-9_-]{8,80}$/.test(id)) return json({ error: '分享链接无效' }, 400);
     const share = await readShare(getDatabase(context.env), id);
     if (!share || share.expiresAt < Date.now()) return json({ error: '分享已失效' }, 404);
-    return json({ ok: true, max: share.max, used: share.viewers.length, mode: share.mode });
+    return json({ ok: true, max: share.max, unlimited: share.max === null, used: share.max === null ? 0 : share.viewers.length, mode: share.mode });
 }
 
 export async function onRequestPost(context) {
@@ -47,9 +47,10 @@ export async function onRequestPost(context) {
             imageUrl = new URL(String(body.url || ''));
             if (!['http:', 'https:'].includes(imageUrl.protocol)) throw new Error();
         } catch (_) { return json({ error: '图片链接无效' }, 400); }
-        const max = body.max == null || body.max === '' ? 1 : Number(body.max);
+        const unlimited = body.max === 'unlimited' || body.max === 0 || body.max === '0';
+        const max = unlimited ? null : (body.max == null || body.max === '' ? 1 : Number(body.max));
         const mode = body.mode === 'hold' ? 'hold' : 'timer';
-        if (![1, 3, 5, 10].includes(max)) return json({ error: '查看次数选项无效' }, 400);
+        if (!unlimited && ![1, 3, 5, 10].includes(max)) return json({ error: '查看次数选项无效' }, 400);
         const id = crypto.randomUUID().replace(/-/g, '');
         const share = {
             url: imageUrl.href,
@@ -60,7 +61,7 @@ export async function onRequestPost(context) {
             expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
         };
         await getDatabase(env).putSetting(KEY_PREFIX + id, JSON.stringify(share));
-        return json({ ok: true, id, max: share.max, mode: share.mode, expiresAt: share.expiresAt });
+        return json({ ok: true, id, max: share.max, unlimited: share.max === null, mode: share.mode, expiresAt: share.expiresAt });
     }
 
     if (body.action === 'reveal') {
@@ -72,12 +73,14 @@ export async function onRequestPost(context) {
         const db = getDatabase(env);
         const share = await readShare(db, id);
         if (!share || share.expiresAt < Date.now()) return json({ error: '分享已失效' }, 404);
-        if (share.viewers.includes(viewerId)) return json({ error: '这个浏览器已经查看过了' }, 410);
-        if (share.viewers.length >= share.max) return json({ error: '这张图片的查看名额已用完' }, 410);
-        share.viewers.push(viewerId);
-        share.lastViewedAt = Date.now();
-        await db.putSetting(KEY_PREFIX + id, JSON.stringify(share));
-        return json({ ok: true, url: share.url, mode: share.mode, remaining: share.max - share.viewers.length });
+        if (share.max !== null) {
+            if (share.viewers.includes(viewerId)) return json({ error: '这个浏览器已经查看过了' }, 410);
+            if (share.viewers.length >= share.max) return json({ error: '这张图片的查看名额已用完' }, 410);
+            share.viewers.push(viewerId);
+            share.lastViewedAt = Date.now();
+            await db.putSetting(KEY_PREFIX + id, JSON.stringify(share));
+        }
+        return json({ ok: true, url: share.url, mode: share.mode, unlimited: share.max === null, remaining: share.max === null ? null : share.max - share.viewers.length });
     }
 
     return json({ error: '不支持的操作' }, 400);
