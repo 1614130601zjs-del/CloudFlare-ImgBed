@@ -96,7 +96,7 @@
     if (!/^[a-zA-Z0-9_-]{8,80}$/.test(id)) return;
     const host = document.createElement('div');
     host.id = 'imgbed-viewer-overlay';
-    host.innerHTML = \`
+    host.innerHTML = `
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
         #imgbed-viewer-overlay .vo-image{max-width:100%;max-height:78vh;object-fit:contain;filter:blur(22px);opacity:.3;transition:filter .12s,opacity .12s;user-select:none;-webkit-user-drag:none}
@@ -107,7 +107,7 @@
       <div style="font-size:18px;margin-bottom:18px">阅图</div>
       <div class="vo-message">正在检查分享状态…</div>
       <img class="vo-image" alt="阅后即隐图片" draggable="false" style="display:none">
-      <button class="vo-trigger" type="button" style="display:none"></button>\`;
+      <button class="vo-trigger" type="button" style="display:none"></button>`;
     document.body.appendChild(host);
 
     const img=host.querySelector('img');
