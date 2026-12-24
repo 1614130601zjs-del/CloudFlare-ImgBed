@@ -35,11 +35,11 @@
       <section class="vo-card" role="dialog" aria-modal="true" aria-label="阅图">
         <div class="vo-head"><span>◉ 阅图</span><button class="vo-close" type="button" aria-label="关闭">×</button></div>
         <label>选择图片上传（也可以直接粘贴已有图片链接）</label><input id="vo-file" type="file" accept="image/*"><input id="vo-url" type="url" placeholder="已有图片链接，可留空使用上方文件">
-        <label>总查看名额（不同浏览器各可查看一次）</label><select id="vo-count"><option value="1" selected>1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="unlimited">不限次数</option></select>
+        <label>可查看次数</label><select id="vo-count"><option value="1" selected>1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="unlimited">不限次数</option></select>
         <label>显示方式</label><select id="vo-mode"><option value="hold">长按显示，松手隐藏</option><option value="timer">点击显示 3 秒</option></select>
         <div class="vo-actions"><button class="vo-secondary" id="vo-cancel" type="button">取消</button><button id="vo-create" type="button">生成分享链接</button></div>
         <div class="vo-result" id="vo-result"></div>
-        <div class="vo-hint">每个浏览器只能查看一次；名额由服务器统一记录。链接有效期 30 天。</div>
+        <div class="vo-hint">限次分享按浏览器计数；不限次数分享不扣减名额。链接有效期 30 天。</div>
       </section>`;
     document.body.appendChild(host);
     const close = () => host.classList.remove('open');
@@ -71,7 +71,7 @@
         const response = await fetch('/api/view-once', {
           method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action:'create', url:imageUrl, max:Number(host.querySelector('#vo-count').value || 1), mode:host.querySelector('#vo-mode').value })
+          body: JSON.stringify({ action:'create', url:imageUrl, max:host.querySelector('#vo-count').value === 'unlimited' ? 'unlimited' : Number(host.querySelector('#vo-count').value || 1), mode:host.querySelector('#vo-mode').value })
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || '创建失败');
