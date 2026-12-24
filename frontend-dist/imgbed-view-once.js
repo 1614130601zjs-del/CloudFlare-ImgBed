@@ -129,7 +129,7 @@
     host.innerHTML = `
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
-        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:blur(var(--vo-blur,48px))}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
+        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{display:block;max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:blur(var(--vo-blur,48px))}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1;visibility:visible}
         #imgbed-viewer-overlay,#imgbed-viewer-overlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-tap-highlight-color:transparent}#imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
@@ -208,21 +208,29 @@
         if(!response.ok||!payload.ok)throw new Error(payload.error||'无法查看');
         unlimited=payload.unlimited===true;
         consumed=!unlimited;
-        const loaded=new Promise((resolve,reject)=>{
-          img.onload=resolve;
-          img.onerror=()=>reject(new Error('图片加载失败'));
-        });
         realUrl=payload.url;
+        // 先在后台加载原图，伪装封面保持可见；加载成功后再切换，避免中途黑屏。
         const originalImage=new Image();
         const originalLoaded=new Promise((resolve,reject)=>{
           originalImage.onload=resolve;
-          originalImage.onerror=()=>reject(new Error('原图加载失败'));
+          originalImage.onerror=()=>reject(new Error('原图加载失败，请检查原图链接'));
         });
         originalImage.src=realUrl;
-        if(!(originalImage.complete&&originalImage.naturalWidth>0))await originalLoaded;
+        if(originalImage.complete){
+          if(!originalImage.naturalWidth)throw new Error('原图加载失败，请检查原图链接');
+        }else{
+          await originalLoaded;
+        }
+        img.onload=null;
+        img.onerror=null;
+        const displayLoaded=new Promise((resolve,reject)=>{
+          img.onload=resolve;
+          img.onerror=()=>reject(new Error('原图显示失败'));
+        });
+        img.src=originalImage.src;
+        if(!(img.complete&&img.naturalWidth>0))await displayLoaded;
         coverImg.style.display='none';
         img.classList.remove('vo-solid');
-        img.src=realUrl;
         img.style.display='block';
         active=true;
         img.classList.add('revealed');
@@ -283,6 +291,7 @@
             e.preventDefault();
             pressed=true;
             activePointerId=e.pointerId;
+            try{button.setPointerCapture(e.pointerId);}catch(_){}
             reveal();
           });
           const release=e=>{
@@ -292,8 +301,15 @@
             activePointerId=null;
             if(active)hide();
           };
-          document.addEventListener('pointerup',release,true);
-          document.addEventListener('pointercancel',release,true);
+          window.addEventListener('pointerup',release,true);
+          window.addEventListener('pointercancel',release,true);
+          button.addEventListener('lostpointercapture',()=>{
+            if(pressed){
+              pressed=false;
+              activePointerId=null;
+              if(active)hide();
+            }
+          });
           button.addEventListener('contextmenu',e=>e.preventDefault());
           button.addEventListener('selectstart',e=>e.preventDefault());
           button.addEventListener('dragstart',e=>e.preventDefault());
