@@ -47,7 +47,7 @@ export async function onRequestPost(context) {
             imageUrl = new URL(String(body.url || ''));
             if (!['http:', 'https:'].includes(imageUrl.protocol)) throw new Error();
         } catch (_) { return json({ error: '图片链接无效' }, 400); }
-        const max = Number(body.max);
+        const max = body.max == null || body.max === '' ? 1 : Number(body.max);
         const mode = body.mode === 'hold' ? 'hold' : 'timer';
         if (![1, 3, 5, 10].includes(max)) return json({ error: '查看次数选项无效' }, 400);
         const id = crypto.randomUUID().replace(/-/g, '');
