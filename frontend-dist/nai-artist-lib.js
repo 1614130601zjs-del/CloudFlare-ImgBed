@@ -15,8 +15,8 @@
 (function () {
   'use strict';
 
-  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.3') return;
-  window.__NAI_ARTIST_LIB_VERSION__ = '1.3';
+  if (window.__NAI_ARTIST_LIB_VERSION__ === '1.4') return;
+  window.__NAI_ARTIST_LIB_VERSION__ = '1.4';
 
   const LS_KEY = 'nai_artist_lib_presets_v1';
   const DB_NAME = 'NaiArtistLibDB';
@@ -572,13 +572,13 @@
     const roots = [document.documentElement, document.body].filter(Boolean);
     for (const el of roots) {
       const marker = [el.className, el.getAttribute('data-theme'), el.getAttribute('data-color-scheme'), el.getAttribute('theme'), el.getAttribute('class')].filter(Boolean).join(' ').toLowerCase();
-      if (/(^|[\\s_-])(dark|night)([\\s_-]|$)/.test(marker) || marker.includes('theme-dark')) return true;
-      if (/(^|[\\s_-])(light|day)([\\s_-]|$)/.test(marker) || marker.includes('theme-light')) return false;
+      if (/(^|[\s_-])(dark|night)([\s_-]|$)/.test(marker) || marker.includes('theme-dark')) return true;
+      if (/(^|[\s_-])(light|day)([\s_-]|$)/.test(marker) || marker.includes('theme-light')) return false;
     }
     const candidates = [document.querySelector('#app'), document.querySelector('main'), document.body].filter(Boolean);
     for (const el of candidates) {
       const bg = getComputedStyle(el).backgroundColor;
-      const m = bg.match(/rgba?\\((\\d+)[, ]+([\\d.]+)[, ]+([\\d.]+)/i);
+      const m = bg.match(/rgba?\((\d+)[, ]+([\d.]+)[, ]+([\d.]+)/i);
       if (!m) continue;
       const sum = Number(m[1]) + Number(m[2]) + Number(m[3]);
       if (sum < 330) return true;
