@@ -224,6 +224,11 @@
           timer=setTimeout(hide,3000);
         }
       }catch(error){
+        if(coverUrl){
+          img.src=coverUrl;
+          applyBlur(coverBlur);
+          img.style.display='block';
+        }
         if(!consumed){
           button.disabled=false;
           showMessage(error.message);
