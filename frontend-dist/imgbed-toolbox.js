@@ -66,9 +66,9 @@
       --toolbox-hover-bg:var(--imgbed-toolbox-hover-bg,#465267);
       --toolbox-hover-color:var(--imgbed-toolbox-hover-color,#fff);
       --toolbox-active-bg:var(--imgbed-toolbox-active-bg,#303a4a)}
-  </style><button id="main" type="button" aria-label="工具箱">▦</button><div id="menu" hidden></div>`;
+  </style><button id="main" type="button" aria-label="工具箱"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></button><div id="menu" hidden style="display:none"></div>`;
   const menu = root.getElementById('menu');
-  root.getElementById('main').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
+  root.getElementById('main').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; menu.style.display = menu.hidden ? 'none' : 'flex'; };
 
   // 按面板的实际状态收起，用户自己点过关闭也不会错位
   const closeAll = () => {
@@ -82,6 +82,7 @@
     b.onclick = e => {
       e.stopPropagation();
       menu.hidden = true;
+      menu.style.display = 'none';
       if (t.action) { t.action(); return; }
       closeAll();
       t.find()?.click();
