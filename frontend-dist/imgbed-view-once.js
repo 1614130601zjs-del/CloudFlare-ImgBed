@@ -129,7 +129,7 @@
     host.innerHTML = `
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
-        #imgbed-viewer-overlay .vo-image{max-width:100%;max-height:78vh;object-fit:contain;filter:blur(var(--vo-blur,48px));opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image.vo-cover{transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid{visibility:hidden}
+        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:blur(var(--vo-blur,48px))}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1;visibility:visible}
         #imgbed-viewer-overlay,#imgbed-viewer-overlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-tap-highlight-color:transparent}#imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
@@ -137,11 +137,13 @@
       </style>
       <div class="vo-title" style="font-size:18px;margin-bottom:18px">阅图</div>
       <div class="vo-message">正在检查分享状态…</div>
+      <img class="vo-cover-image" alt="伪装封面" draggable="false" style="display:none">
       <img class="vo-image" alt="阅后即隐图片" draggable="false" style="display:none">
       <button class="vo-trigger" type="button" style="display:none"></button>`;
     document.body.appendChild(host);
 
-    const img=host.querySelector('img');
+    const img=host.querySelector('.vo-image');
+    const coverImg=host.querySelector('.vo-cover-image');
     const button=host.querySelector('button');
     const message=host.querySelector('.vo-message');
     const titleNode=host.querySelector('.vo-title');
@@ -150,7 +152,7 @@
     let coverBlur='heavy';
     let realUrl='';
     const blurPixels={light:8,medium:24,heavy:48,solid:0};
-    const applyBlur=(value)=>{img.style.setProperty('--vo-blur',blurPixels[value]+'px'); if(value==='solid')img.classList.add('vo-solid');else img.classList.remove('vo-solid');};
+    const applyBlur=(value,target=img)=>{target.style.setProperty(value===coverBlur?'--vo-cover-blur':'--vo-blur',blurPixels[value]+'px'); if(value==='solid')target.classList.add('vo-solid');else target.classList.remove('vo-solid');};
     const viewerKey='imgbed_viewer_'+id;
     let viewerId=localStorage.getItem(viewerKey);
     if(!viewerId){
@@ -171,13 +173,13 @@
     const hide=()=>{
       active=false;
       img.classList.remove('revealed');
+      img.style.display='none';
       if(coverUrl){
-        img.src=coverUrl;
-        applyBlur(coverBlur);
-        img.classList.add('vo-cover');
-        img.style.display='block';
+        coverImg.style.display='block';
       }else{
-        if(blur==='solid')img.classList.add('vo-solid');
+        coverImg.style.display='none';
+        applyBlur(blur,img);
+        img.style.display='block';
       }
       if(timer){clearTimeout(timer);timer=null;}
       if(consumed){
@@ -218,7 +220,8 @@
         });
         originalImage.src=realUrl;
         if(!(originalImage.complete&&originalImage.naturalWidth>0))await originalLoaded;
-        img.classList.remove('vo-cover','vo-solid');
+        coverImg.style.display='none';
+        img.classList.remove('vo-solid');
         img.src=realUrl;
         img.style.display='block';
         active=true;
@@ -233,10 +236,8 @@
         }
       }catch(error){
         if(coverUrl){
-          img.src=coverUrl;
-          applyBlur(coverBlur);
-          img.classList.add('vo-cover');
-          img.style.display='block';
+          img.style.display='none';
+          coverImg.style.display='block';
         }
         if(!consumed){
           button.disabled=false;
@@ -262,15 +263,14 @@
         coverBlur=['light','medium','heavy','solid'].includes(payload.coverBlur)?payload.coverBlur:'heavy';
         titleNode.textContent=payload.title || '阅图';
         if(coverUrl){
-          applyBlur(coverBlur);
-          img.src=coverUrl;
-          img.classList.add('vo-cover');
-          img.style.display='block';
-        }else{
-          applyBlur(blur);
-          img.classList.remove('vo-cover');
-          if(blur==='solid')img.classList.add('vo-solid');
+          coverImg.src=coverUrl;
+          applyBlur(coverBlur,coverImg);
+          coverImg.style.display='block';
           img.style.display='none';
+        }else{
+          applyBlur(blur,img);
+          img.style.display='none';
+          if(blur==='solid')img.classList.add('vo-solid');
         }
         button.textContent=mode==='hold'?'按住查看':'点击查看 3 秒';
         button.style.display='inline-block';
@@ -283,7 +283,6 @@
             e.preventDefault();
             pressed=true;
             activePointerId=e.pointerId;
-            try{button.setPointerCapture(e.pointerId);}catch(_){}
             reveal();
           });
           const release=e=>{
@@ -291,16 +290,13 @@
             if(!pressed)return;
             pressed=false;
             activePointerId=null;
-            hide();
+            if(active)hide();
           };
-          window.addEventListener('pointerup',release);
-          window.addEventListener('pointercancel',release);
+          document.addEventListener('pointerup',release,true);
+          document.addEventListener('pointercancel',release,true);
           button.addEventListener('contextmenu',e=>e.preventDefault());
           button.addEventListener('selectstart',e=>e.preventDefault());
           button.addEventListener('dragstart',e=>e.preventDefault());
-          button.addEventListener('lostpointercapture',()=>{
-            if(pressed){pressed=false;activePointerId=null;hide();}
-          });
         }else{
           button.addEventListener('click',reveal);
         }
