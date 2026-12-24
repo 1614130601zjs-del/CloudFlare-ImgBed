@@ -128,7 +128,7 @@
     host.innerHTML = `
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
-        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{display:block;max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:none!important}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04)}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
+        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{display:block;max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:none!important}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04);visibility:visible!important;opacity:1!important}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1;visibility:visible}
         #imgbed-viewer-overlay,#imgbed-viewer-overlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-tap-highlight-color:transparent}#imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
@@ -174,6 +174,8 @@
       img.style.display='none';
       if(coverUrl){
         coverImg.style.display='block';
+        coverImg.style.visibility='visible';
+        coverImg.style.opacity='1';
       }else{
         coverImg.style.display='none';
       }
@@ -225,14 +227,29 @@
         });
         img.src=originalImage.src;
         if(!(img.complete&&img.naturalWidth>0))await displayLoaded;
-        coverImg.style.display='none';
+        // 长按过程中若用户已松手（例如原图仍在加载），保持封面，不短暂闪出原图。
+        if(mode==='hold'&&!pressed){
+          img.style.display='none';
+          img.classList.remove('revealed');
+          if(coverUrl){
+            coverImg.style.display='block';
+            coverImg.style.visibility='visible';
+          }
+          if(consumed){
+            button.disabled=true;
+            button.textContent='已查看';
+            showMessage('本浏览器已查看，伪装封面仍会保留。');
+          }
+          return;
+        }
+        // 只有确认进入查看状态后才隐藏伪装封面。
+        if(coverUrl)coverImg.style.display='none';
         img.classList.remove('vo-solid');
         img.style.display='block';
         active=true;
         img.classList.add('revealed');
         if(mode==='hold'){
-          if(!pressed)hide();
-          else showMessage('松开手指即可隐藏图片。');
+          showMessage('松开手指即可隐藏图片。');
         }else{
           button.textContent='已显示';
           showMessage('图片将在 3 秒后自动隐藏。');
