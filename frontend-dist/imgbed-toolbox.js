@@ -1,8 +1,8 @@
 /* 工具箱：把散落的悬浮按钮收成一个入口。不改原功能和已保存数据，只隐藏原按钮并代为点击。 */
 (function () {
   'use strict';
-  if (window.__IMGBED_TOOLBOX_VERSION__ === '1.3') return;
-  window.__IMGBED_TOOLBOX_VERSION__ = '1.3';
+  if (window.__IMGBED_TOOLBOX_VERSION__ === '1.4') return;
+  window.__IMGBED_TOOLBOX_VERSION__ = '1.4';
 
   const svg = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const shadow = id => document.getElementById(id)?.shadowRoot?.getElementById('fab');
@@ -56,9 +56,9 @@
     button:active{background:var(--toolbox-active-bg);transform:scale(.96)}
     button:focus-visible{outline:2px solid var(--imgbed-toolbox-focus,#86aaff);outline-offset:3px}
     #main{width:46px;height:46px;border-radius:50%;margin-left:auto;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}#main.dragging{cursor:grabbing;transition:none;}
-    #menu{display:flex;gap:6px;margin-bottom:8px}
+    #menu{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-bottom:8px;width:118px}
     #menu[hidden]{display:none}
-    #menu button{width:56px;height:56px;border-radius:14px}
+    #menu button{box-sizing:border-box;flex:0 0 56px;width:56px;height:56px;border-radius:14px}
     :host([data-theme='dark']){--toolbox-bg:var(--imgbed-toolbox-bg,rgba(35,42,53,.94));
       --toolbox-color:var(--imgbed-toolbox-color,#e8edf5);
       --toolbox-border:var(--imgbed-toolbox-border,rgba(145,158,180,.38));
