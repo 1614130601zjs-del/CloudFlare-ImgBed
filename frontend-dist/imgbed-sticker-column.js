@@ -88,11 +88,51 @@
   let shadowRoot = null;
   let panelOpen = false;
 
+  // 跟随图床当前主题；独立 Shadow DOM 不受站点皮肤 CSS 影响，因此在宿主节点同步主题状态。
+  function detectDarkTheme() {
+    const roots = [document.documentElement, document.body].filter(Boolean);
+    for (const el of roots) {
+      const marker = [el.className, el.getAttribute('data-theme'), el.getAttribute('data-color-scheme'), el.getAttribute('theme'), el.getAttribute('class')]
+        .filter(Boolean).join(' ').toLowerCase();
+      if (/(^|[\s_-])(dark|night)([\s_-]|$)/.test(marker) || marker.includes('theme-dark')) return true;
+      if (/(^|[\s_-])(light|day)([\s_-]|$)/.test(marker) || marker.includes('theme-light')) return false;
+    }
+    const candidates = [document.querySelector('#app'), document.querySelector('main'), document.body].filter(Boolean);
+    for (const el of candidates) {
+      const bg = getComputedStyle(el).backgroundColor;
+      const m = bg.match(/rgba?\((\d+)[, ]+([\d.]+)[, ]+([\d.]+)/i);
+      if (!m || (bg.startsWith('rgba') && Number(m[4] || 1) === 0)) continue;
+      const [r,g,b] = [Number(m[1]),Number(m[2]),Number(m[3])];
+      if (r+g+b < 330) return true;
+      if (r+g+b > 570) return false;
+    }
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  function syncStickerTheme() {
+    const host = document.getElementById('imgbed-sticker-column-host');
+    if (host) host.dataset.theme = detectDarkTheme() ? 'dark' : 'light';
+  }
+  let stickerThemeObserver = null;
+  function watchStickerTheme() {
+    syncStickerTheme();
+    if (stickerThemeObserver) stickerThemeObserver.disconnect();
+    stickerThemeObserver = new MutationObserver(syncStickerTheme);
+    [document.documentElement, document.body].filter(Boolean).forEach(el => {
+      stickerThemeObserver.observe(el, { attributes: true, attributeFilter: ['class', 'data-theme', 'data-color-scheme', 'theme', 'style'] });
+    });
+    if (window.matchMedia) {
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      if (media.addEventListener) media.addEventListener('change', syncStickerTheme);
+      else if (media.addListener) media.addListener(syncStickerTheme);
+    }
+  }
+
   function createUI() {
     const host = document.createElement('div');
     host.id = 'imgbed-sticker-column-host';
     host.style.cssText = 'position:fixed;z-index:2147483640;inset:0;pointer-events:none;';
     document.body.appendChild(host);
+    watchStickerTheme();
     shadowRoot = host.attachShadow({ mode: 'open' });
 
     shadowRoot.innerHTML = `
@@ -131,6 +171,26 @@
         .hint { font-size: 11.5px; color:#8a92a0; line-height:1.5; }
         .foot { display:flex; gap:6px; flex-wrap:wrap; padding:10px 14px; border-top:1px solid #e4e6ea; background:#fafbfc; }
         .status { font-size:11.5px; color:#555; width:100%; }
+
+        :host([data-theme="dark"]) .panel { background:#171a20; color:#e7eaf0; border-color:#343a46; }
+        :host([data-theme="dark"]) .hd { background:#202530; border-color:#343a46; color:#eef1f6; }
+        :host([data-theme="dark"]) .hd b,
+        :host([data-theme="dark"]) .body,
+        :host([data-theme="dark"]) .status { color:#e2e6ed; }
+        :host([data-theme="dark"]) .x { color:#c4cad4; }
+        :host([data-theme="dark"]) input,
+        :host([data-theme="dark"]) select,
+        :host([data-theme="dark"]) textarea { background:#222833; color:#edf0f5; border-color:#414958; color-scheme:dark; }
+        :host([data-theme="dark"]) input::placeholder,
+        :host([data-theme="dark"]) textarea::placeholder { color:#8993a3; }
+        :host([data-theme="dark"]) .btn { background:#252c37; color:#e5e9f0; border-color:#414958; }
+        :host([data-theme="dark"]) .btn.primary { background:#e6eaf0; color:#171b22; border-color:#e6eaf0; }
+        :host([data-theme="dark"]) .item { background:#202630; border-color:#394250; }
+        :host([data-theme="dark"]) .item img { background:#171c24; }
+        :host([data-theme="dark"]) .item .del { color:#aeb7c5; }
+        :host([data-theme="dark"]) .hint { color:#a4adbb; }
+        :host([data-theme="dark"]) .foot { background:#1d232d; border-color:#343c49; }
+        :host([data-theme="dark"]) .fab { background:rgba(225,231,240,.94); color:#171b22; }
       </style>
       <button class="fab" id="fab">🏷️ 表情包专栏</button>
       <div class="panel" id="panel">
