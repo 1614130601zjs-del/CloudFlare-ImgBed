@@ -538,7 +538,66 @@
       .nal-error{color:#c0392b;font-size:12px;white-space:pre-wrap;}
       .nal-loading{color:#2f6fed;font-size:12px;}
     `;
+    style.textContent += `\n
+      body.nai-artist-lib-dark #nai-artist-lib-fab { background:rgba(36,42,52,.82); color:#e7ebf2; border-color:rgba(120,132,150,.35); }
+      body.nai-artist-lib-dark #nai-artist-lib-panel { background:rgba(25,29,36,.96); color:#e7ebf2; border-color:#3b4350; }
+      body.nai-artist-lib-dark .nal-header { background:rgba(36,42,52,.96); color:#edf0f5; border-color:#3b4350; }
+      body.nai-artist-lib-dark .nal-close { color:#d6dce6; }
+      body.nai-artist-lib-dark .nal-tabs { border-color:#3b4350; }
+      body.nai-artist-lib-dark .nal-tab { color:#aab3c1; }
+      body.nai-artist-lib-dark .nal-tab.active { color:#a9c5ff; border-color:#83aaff; }
+      body.nai-artist-lib-dark .nal-label { color:#dce2eb; }
+      body.nai-artist-lib-dark .nal-ta,
+      body.nai-artist-lib-dark .nal-input { background:#202630; color:#edf1f7; border-color:#46505f; color-scheme:dark; }
+      body.nai-artist-lib-dark .nal-ta::placeholder,
+      body.nai-artist-lib-dark .nal-input::placeholder { color:#8d98a8; }
+      body.nai-artist-lib-dark .nal-copy-btn { background:#27364d; color:#b9d0ff; border-color:#526f9e; }
+      body.nai-artist-lib-dark .nal-btn { background:#5278b7; color:#fff; }
+      body.nai-artist-lib-dark .nal-btn.secondary { background:#343d4a; color:#e1e6ee; }
+      body.nai-artist-lib-dark .nal-params { background:#202630; color:#d7deea; border-color:#3b4553; }
+      body.nai-artist-lib-dark .nal-params div { border-color:#3b4553; }
+      body.nai-artist-lib-dark .nal-hint { color:#9da8b8; }
+      body.nai-artist-lib-dark .nal-card,
+      body.nai-artist-lib-dark .nal-detail { background:#202630; border-color:#3b4553; }
+      body.nai-artist-lib-dark .nal-card .nal-card-name { color:#dce3ed; }
+      body.nai-artist-lib-dark .nal-card img { background:#171c24; }
+      body.nai-artist-lib-dark .nal-error { color:#ff8e8e; }
+      body.nai-artist-lib-dark .nal-loading { color:#a9c5ff; }
+\n`;
     document.head.appendChild(style);
+  }
+
+  // 画师串面板是普通 DOM，使用独立主题类补齐皮肤面板无法覆盖的样式。
+  function detectArtistDarkTheme() {
+    const roots = [document.documentElement, document.body].filter(Boolean);
+    for (const el of roots) {
+      const marker = [el.className, el.getAttribute('data-theme'), el.getAttribute('data-color-scheme'), el.getAttribute('theme'), el.getAttribute('class')].filter(Boolean).join(' ').toLowerCase();
+      if (/(^|[\\s_-])(dark|night)([\\s_-]|$)/.test(marker) || marker.includes('theme-dark')) return true;
+      if (/(^|[\\s_-])(light|day)([\\s_-]|$)/.test(marker) || marker.includes('theme-light')) return false;
+    }
+    const candidates = [document.querySelector('#app'), document.querySelector('main'), document.body].filter(Boolean);
+    for (const el of candidates) {
+      const bg = getComputedStyle(el).backgroundColor;
+      const m = bg.match(/rgba?\\((\\d+)[, ]+([\\d.]+)[, ]+([\\d.]+)/i);
+      if (!m) continue;
+      const sum = Number(m[1]) + Number(m[2]) + Number(m[3]);
+      if (sum < 330) return true;
+      if (sum > 570) return false;
+    }
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  function syncArtistTheme() {
+    if (document.body) document.body.classList.toggle('nai-artist-lib-dark', detectArtistDarkTheme());
+  }
+  function watchArtistTheme() {
+    syncArtistTheme();
+    const observer = new MutationObserver(syncArtistTheme);
+    [document.documentElement, document.body].filter(Boolean).forEach(el => observer.observe(el, { attributes:true, attributeFilter:['class','data-theme','data-color-scheme','theme','style'] }));
+    if (window.matchMedia) {
+      const media = window.matchMedia('(prefers-color-scheme: dark)');
+      if (media.addEventListener) media.addEventListener('change', syncArtistTheme);
+      else if (media.addListener) media.addListener(syncArtistTheme);
+    }
   }
 
   function el(tag, attrs, children) {
@@ -766,6 +825,7 @@
 
   function init() {
     injectStyle();
+    watchArtistTheme();
     if (document.body) mountFab();
     else document.addEventListener('DOMContentLoaded', mountFab);
   }
