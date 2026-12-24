@@ -31,6 +31,7 @@
         #imgbed-view-once-panel .vo-close{border:0;background:transparent;font-size:22px;color:inherit}
         #imgbed-view-once-panel .vo-hint{font-size:12px;color:#7a8290;margin-top:10px}
         @media(prefers-color-scheme:dark){#imgbed-view-once-panel .vo-card{background:#20242c;color:#edf0f5}#imgbed-view-once-panel input,#imgbed-view-once-panel select{background:#171a20;color:#eee;border-color:#454b57}#imgbed-view-once-panel .vo-result{background:#171a20}#imgbed-view-once-panel .vo-actions .vo-secondary{background:#3a414d;color:#eee}}
+        html.dark #imgbed-view-once-panel{color:#edf0f5}html.dark #imgbed-view-once-panel .vo-card{background:#20242c;color:#edf0f5}html.dark #imgbed-view-once-panel input,html.dark #imgbed-view-once-panel select{background:#171a20;color:#eee;border-color:#454b57}html.dark #imgbed-view-once-panel .vo-result{background:#171a20;color:#edf0f5}html.dark #imgbed-view-once-panel label,html.dark #imgbed-view-once-panel .vo-hint{color:#aeb4c0}html.dark #imgbed-view-once-panel .vo-actions .vo-secondary{background:#3a414d;color:#eee}
       </style>
       <section class="vo-card" role="dialog" aria-modal="true" aria-label="阅图">
         <div class="vo-head"><span>◉ 阅图</span><button class="vo-close" type="button" aria-label="关闭">×</button></div>
@@ -103,6 +104,7 @@
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1}
         #imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
+        html:not(.dark) #imgbed-viewer-overlay{background:#f4f5f7;color:#242833}html:not(.dark) #imgbed-viewer-overlay .vo-trigger{background:#fff;color:#242833;border-color:#c8cdd6}html:not(.dark) #imgbed-viewer-overlay .vo-message{color:#626a78}html.dark #imgbed-viewer-overlay{background:#101116;color:#f4f5f7}html.dark #imgbed-viewer-overlay .vo-trigger{background:#252a34;color:#fff;border-color:#697080}html.dark #imgbed-viewer-overlay .vo-message{color:#aeb4c0}
       </style>
       <div style="font-size:18px;margin-bottom:18px">阅图</div>
       <div class="vo-message">正在检查分享状态…</div>
