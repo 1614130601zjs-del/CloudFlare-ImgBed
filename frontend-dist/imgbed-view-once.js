@@ -36,6 +36,12 @@
       <section class="vo-card" role="dialog" aria-modal="true" aria-label="阅图">
         <div class="vo-head"><span>◉ 阅图</span><button class="vo-close" type="button" aria-label="关闭">×</button></div>
         <label>选择图片上传（也可以直接粘贴已有图片链接）</label><input id="vo-file" type="file" accept="image/*"><input id="vo-url" type="url" placeholder="已有图片链接，可留空使用上方文件">
+        <label>分享标题（可留空）</label><input id="vo-title" type="text" maxlength="60" placeholder="给这次分享起个名字">
+        <label style="display:flex;align-items:center;gap:8px"><input id="vo-disguise-enabled" type="checkbox" style="width:auto"> 使用伪装封面</label>
+        <div id="vo-disguise-fields" style="display:none">
+          <label>伪装封面图片（上传或粘贴图片链接）</label><input id="vo-cover-file" type="file" accept="image/*"><input id="vo-cover-url" type="url" placeholder="伪装封面图片链接">
+          <label>伪装封面模糊程度</label><select id="vo-cover-blur"><option value="light">轻度模糊</option><option value="medium">中度模糊</option><option value="heavy" selected>重度模糊</option><option value="solid">完全遮蔽（纯色）</option></select>
+        </div>
         <label>可查看次数</label><select id="vo-count"><option value="1" selected>1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="unlimited">不限次数</option></select>
         <label>显示方式</label><select id="vo-mode"><option value="hold">长按显示，松手隐藏</option><option value="timer">点击显示 3 秒</option></select>
         <label>隐藏模糊程度</label><select id="vo-blur"><option value="light">轻度模糊</option><option value="medium">中度模糊</option><option value="heavy" selected>重度模糊</option><option value="solid">完全遮蔽（纯色）</option></select>
@@ -45,6 +51,8 @@
       </section>`;
     document.body.appendChild(host);
     const close = () => host.classList.remove('open');
+    const disguiseToggle = host.querySelector('#vo-disguise-enabled');
+    disguiseToggle.onchange = () => { host.querySelector('#vo-disguise-fields').style.display = disguiseToggle.checked ? 'block' : 'none'; };
     host.querySelector('.vo-close').onclick = close;
     host.querySelector('#vo-cancel').onclick = close;
     host.addEventListener('click', e => { if (e.target === host) close(); });
@@ -67,13 +75,33 @@
       }
       try { const parsed = new URL(imageUrl); if (!/^https?:$/.test(parsed.protocol)) throw new Error(); }
       catch (_) { alert('请选择图片或填写有效的图片链接'); return; }
+      let coverUrl = '';
+      const disguiseEnabled = host.querySelector('#vo-disguise-enabled').checked;
+      if (disguiseEnabled) {
+        coverUrl = host.querySelector('#vo-cover-url').value.trim();
+        const coverFile = host.querySelector('#vo-cover-file').files[0];
+        if (coverFile) {
+          result.style.display = 'block'; result.textContent = '正在上传伪装封面…';
+          try {
+            const form = new FormData(); form.append('file', coverFile, coverFile.name);
+            const uploadResponse = await fetch('/upload?responseFormat=object', { method:'POST', body:form, credentials:'same-origin' });
+            const uploaded = await uploadResponse.json();
+            if (!uploadResponse.ok) throw new Error(uploaded.error || uploaded.message || '封面上传失败');
+            const src = uploaded.publicUrl || uploaded.src;
+            if (!src) throw new Error('封面上传成功，但服务器没有返回图片地址');
+            coverUrl = new URL(src, location.origin).href;
+          } catch (error) { result.textContent = '封面上传失败：' + error.message; return; }
+        }
+        try { const parsed = new URL(coverUrl); if (!/^https?:$/.test(parsed.protocol)) throw new Error(); }
+        catch (_) { alert('启用伪装封面后，请上传封面或填写有效图片链接'); return; }
+      }
       result.style.display = 'block';
       result.textContent = '正在创建阅图链接…';
       try {
         const response = await fetch('/api/view-once', {
           method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action:'create', url:imageUrl, max:host.querySelector('#vo-count').value === 'unlimited' ? 'unlimited' : Number(host.querySelector('#vo-count').value || 1), mode:host.querySelector('#vo-mode').value, blur:host.querySelector('#vo-blur').value })
+          body: JSON.stringify({ action:'create', url:imageUrl, title:host.querySelector('#vo-title').value.trim(), coverUrl:disguiseEnabled ? coverUrl : '', coverBlur:host.querySelector('#vo-cover-blur').value, max:host.querySelector('#vo-count').value === 'unlimited' ? 'unlimited' : Number(host.querySelector('#vo-count').value || 1), mode:host.querySelector('#vo-mode').value, blur:host.querySelector('#vo-blur').value })
         });
         const payload = await response.json();
         if (!response.ok || !payload.ok) throw new Error(payload.error || '创建失败');
@@ -107,7 +135,7 @@
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
         html:not(.dark) #imgbed-viewer-overlay{background:#f4f5f7;color:#242833}html:not(.dark) #imgbed-viewer-overlay .vo-trigger{background:#fff;color:#242833;border-color:#c8cdd6}html:not(.dark) #imgbed-viewer-overlay .vo-message{color:#626a78}html.dark #imgbed-viewer-overlay{background:#101116;color:#f4f5f7}html.dark #imgbed-viewer-overlay .vo-trigger{background:#252a34;color:#fff;border-color:#697080}html.dark #imgbed-viewer-overlay .vo-message{color:#aeb4c0}
       </style>
-      <div style="font-size:18px;margin-bottom:18px">阅图</div>
+      <div class="vo-title" style="font-size:18px;margin-bottom:18px">阅图</div>
       <div class="vo-message">正在检查分享状态…</div>
       <img class="vo-image" alt="阅后即隐图片" draggable="false" style="display:none">
       <button class="vo-trigger" type="button" style="display:none"></button>`;
@@ -116,7 +144,13 @@
     const img=host.querySelector('img');
     const button=host.querySelector('button');
     const message=host.querySelector('.vo-message');
+    const titleNode=host.querySelector('.vo-title');
     const showMessage=text=>{message.textContent=text;};
+    let coverUrl='';
+    let coverBlur='heavy';
+    let realUrl='';
+    const blurPixels={light:8,medium:24,heavy:48,solid:0};
+    const applyBlur=(value)=>{img.style.setProperty('--vo-blur',blurPixels[value]+'px'); if(value==='solid')img.classList.add('vo-solid');else img.classList.remove('vo-solid');};
     const viewerKey='imgbed_viewer_'+id;
     let viewerId=localStorage.getItem(viewerKey);
     if(!viewerId){
@@ -137,7 +171,13 @@
     const hide=()=>{
       active=false;
       img.classList.remove('revealed');
-      if(blur==='solid')img.classList.add('vo-solid');
+      if(coverUrl){
+        img.src=coverUrl;
+        applyBlur(coverBlur);
+        img.style.display='block';
+      }else{
+        if(blur==='solid')img.classList.add('vo-solid');
+      }
       if(timer){clearTimeout(timer);timer=null;}
       if(consumed){
         button.disabled=true;
@@ -169,7 +209,9 @@
           img.onload=resolve;
           img.onerror=()=>reject(new Error('图片加载失败'));
         });
-        img.src=payload.url;
+        realUrl=payload.url;
+        applyBlur(blur);
+        img.src=realUrl;
         if(!(img.complete&&img.naturalWidth>0))await loaded;
         active=true;
         img.classList.add('revealed');
@@ -202,12 +244,20 @@
         unlimited=payload.unlimited===true;
         mode=payload.mode==='timer'?'timer':'hold';
         blur=['light','medium','heavy','solid'].includes(payload.blur)?payload.blur:'heavy';
-        const blurPixels={light:8,medium:24,heavy:48,solid:0};
-        img.style.setProperty('--vo-blur',blurPixels[blur]+'px');
-        if(blur==='solid')img.classList.add('vo-solid');
+        coverUrl=typeof payload.coverUrl==='string'?payload.coverUrl:'';
+        coverBlur=['light','medium','heavy','solid'].includes(payload.coverBlur)?payload.coverBlur:'heavy';
+        titleNode.textContent=payload.title || '阅图';
+        if(coverUrl){
+          applyBlur(coverBlur);
+          img.src=coverUrl;
+          img.style.display='block';
+        }else{
+          applyBlur(blur);
+          if(blur==='solid')img.classList.add('vo-solid');
+          img.style.display='none';
+        }
         button.textContent=mode==='hold'?'按住查看':'点击查看 3 秒';
         button.style.display='inline-block';
-        img.style.display='block';
         showMessage(mode==='hold'?'按住按钮查看图片，松开后自动隐藏。':'点击按钮查看图片，图片会自动隐藏。');
 
         if(mode==='hold'){
