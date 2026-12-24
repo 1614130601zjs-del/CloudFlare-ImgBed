@@ -149,6 +149,48 @@ export async function getPageConfig(db, env) {
             category: '全局设置',
             category_en: 'Global Settings',
         },
+        // 开场动画设置
+        {
+            id: 'entryMode',
+            label: '开场模式',
+            label_en: 'Entry Animation Mode',
+            type: 'select',
+            options: [
+                { label: '默认鸭子动画', value: 'duck' },
+                { label: '自定义开场', value: 'custom' },
+                { label: '隐藏开场', value: 'hidden' },
+            ],
+            default: 'duck',
+            category: '开场动画',
+            category_en: 'Entry Animation',
+        },
+        {
+            id: 'entryCustomHtml',
+            label: '自定义开场 HTML',
+            label_en: 'Custom Entry HTML',
+            type: 'textarea',
+            tooltip: '自定义开场内容，仅管理员配置的代码会在访客页面执行。',
+            category: '开场动画',
+            category_en: 'Entry Animation',
+        },
+        {
+            id: 'entryCustomCss',
+            label: '自定义开场 CSS',
+            label_en: 'Custom Entry CSS',
+            type: 'textarea',
+            tooltip: '自定义开场样式，可使用 #entry-loader 作为外层容器。',
+            category: '开场动画',
+            category_en: 'Entry Animation',
+        },
+        {
+            id: 'entryCustomJs',
+            label: '自定义开场 JS',
+            label_en: 'Custom Entry JavaScript',
+            type: 'textarea',
+            tooltip: '可选。自定义动画脚本，提供 loader、app 两个元素变量。',
+            category: '开场动画',
+            category_en: 'Entry Animation',
+        },
         // 客户端设置
         {
             id: 'announcement',
