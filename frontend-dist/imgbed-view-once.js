@@ -151,7 +151,7 @@
     let coverBlur='heavy';
     let realUrl='';
     const blurPixels={light:8,medium:24,heavy:48,solid:0};
-    const applyBlur=(value,target=img)=>{target.style.setProperty(target===coverImg?'--vo-cover-blur':'--vo-blur',blurPixels[value]+'px'); if(value==='solid')target.classList.add('vo-solid');else target.classList.remove('vo-solid');};
+    const applyBlur=value=>{coverImg.style.setProperty('--vo-cover-blur',blurPixels[value]+'px'); if(value==='solid')coverImg.classList.add('vo-solid');else coverImg.classList.remove('vo-solid');};
     const viewerKey='imgbed_viewer_'+id;
     let viewerId=localStorage.getItem(viewerKey);
     if(!viewerId){
@@ -267,7 +267,7 @@
         titleNode.textContent=payload.title || '阅图';
         if(coverUrl){
           coverImg.src=coverUrl;
-          applyBlur(coverBlur,coverImg);
+          applyBlur(coverBlur);
           coverImg.style.display='block';
           img.style.display='none';
         }else{
