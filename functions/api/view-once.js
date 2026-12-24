@@ -60,7 +60,7 @@ export async function onRequestPost(context) {
             expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
         };
         await getDatabase(env).putSetting(KEY_PREFIX + id, JSON.stringify(share));
-        return json({ ok: true, id, expiresAt: share.expiresAt });
+        return json({ ok: true, id, max: share.max, mode: share.mode, expiresAt: share.expiresAt });
     }
 
     if (body.action === 'reveal') {
