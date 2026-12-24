@@ -128,7 +128,7 @@
     host.innerHTML = `
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
-        #imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{display:block;max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:none!important}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04);visibility:visible!important;opacity:1!important}#imgbed-viewer-overlay .vo-image.vo-solid,#imgbed-viewer-overlay .vo-cover-image.vo-solid{visibility:hidden}
+        #imgbed-viewer-overlay .vo-stage{display:grid;grid-template-columns:minmax(0,1fr);width:min(100%,1100px);max-height:78vh;place-items:center}#imgbed-viewer-overlay .vo-image,#imgbed-viewer-overlay .vo-cover-image{grid-area:1/1;display:block;max-width:100%;max-height:78vh;object-fit:contain;opacity:1;transition:filter .12s,opacity .12s,transform .12s;user-select:none;-webkit-user-select:none;-webkit-user-drag:none}#imgbed-viewer-overlay .vo-image{filter:none!important;z-index:2}#imgbed-viewer-overlay .vo-cover-image{filter:blur(var(--vo-cover-blur,48px));transform:scale(1.04);visibility:visible!important;opacity:1!important;z-index:1}#imgbed-viewer-overlay .vo-image.vo-solid{visibility:hidden}#imgbed-viewer-overlay .vo-cover-image.vo-solid{filter:none;transform:none;background:#242833}
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1;visibility:visible}
         #imgbed-viewer-overlay,#imgbed-viewer-overlay *{-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;-webkit-tap-highlight-color:transparent}#imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
@@ -136,8 +136,10 @@
       </style>
       <div class="vo-title" style="font-size:18px;margin-bottom:18px">阅图</div>
       <div class="vo-message">正在检查分享状态…</div>
-      <img class="vo-cover-image" alt="伪装封面" draggable="false" style="display:none">
-      <img class="vo-image" alt="阅后即隐图片" draggable="false" style="display:none">
+      <div class="vo-stage">
+        <img class="vo-cover-image" alt="伪装封面" draggable="false" style="display:none">
+        <img class="vo-image" alt="阅后即隐图片" draggable="false" style="display:none">
+      </div>
       <button class="vo-trigger" type="button" style="display:none"></button>`;
     document.body.appendChild(host);
 
@@ -172,6 +174,7 @@
       active=false;
       img.classList.remove('revealed');
       img.style.display='none';
+      // 封面始终留在底层；只撤下原图，不切换封面节点的显示状态。
       if(coverUrl){
         coverImg.style.display='block';
         coverImg.style.visibility='visible';
@@ -243,7 +246,7 @@
           return;
         }
         // 只有确认进入查看状态后才隐藏伪装封面。
-        if(coverUrl)coverImg.style.display='none';
+        // 不隐藏封面：原图在同一 grid 层叠容器中覆盖显示。
         img.classList.remove('vo-solid');
         img.style.display='block';
         active=true;
@@ -286,6 +289,8 @@
           coverImg.src=coverUrl;
           applyBlur(coverBlur);
           coverImg.style.display='block';
+          coverImg.style.visibility='visible';
+          coverImg.style.opacity='1';
           img.style.display='none';
         }else{
           img.style.display='none';
