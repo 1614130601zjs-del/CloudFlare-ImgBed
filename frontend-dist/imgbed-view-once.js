@@ -34,7 +34,7 @@
       </style>
       <section class="vo-card" role="dialog" aria-modal="true" aria-label="阅图">
         <div class="vo-head"><span>◉ 阅图</span><button class="vo-close" type="button" aria-label="关闭">×</button></div>
-        <label>图片链接</label><input id="vo-url" type="url" placeholder="粘贴已上传图片的链接">
+        <label>选择图片上传（也可以直接粘贴已有图片链接）</label><input id="vo-file" type="file" accept="image/*"><input id="vo-url" type="url" placeholder="已有图片链接，可留空使用上方文件">
         <label>总查看名额（不同浏览器各可查看一次）</label><select id="vo-count"><option value="1">1 次</option><option value="3" selected>3 次</option><option value="5">5 次</option><option value="10">10 次</option></select>
         <label>显示方式</label><select id="vo-mode"><option value="hold">长按显示，松手隐藏</option><option value="timer">点击显示 3 秒</option></select>
         <div class="vo-actions"><button class="vo-secondary" id="vo-cancel" type="button">取消</button><button id="vo-create" type="button">生成分享链接</button></div>
@@ -47,10 +47,24 @@
     host.querySelector('#vo-cancel').onclick = close;
     host.addEventListener('click', e => { if (e.target === host) close(); });
     host.querySelector('#vo-create').onclick = () => {
-      const imageUrl = host.querySelector('#vo-url').value.trim();
-      try { const parsed = new URL(imageUrl); if (!/^https?:$/.test(parsed.protocol)) throw new Error(); }
-      catch (_) { alert('请填写有效的图片链接'); return; }
+      let imageUrl = host.querySelector('#vo-url').value.trim();
+      const file = host.querySelector('#vo-file').files[0];
       const result = host.querySelector('#vo-result');
+      if (file) {
+        result.style.display = 'block'; result.textContent = '正在上传图片…';
+        try {
+          const form = new FormData(); form.append('file', file, file.name);
+          const uploadResponse = await fetch('/upload?responseFormat=object', { method:'POST', body:form, credentials:'same-origin' });
+          const uploaded = await uploadResponse.json();
+          if (!uploadResponse.ok) throw new Error(uploaded.error || uploaded.message || '图片上传失败');
+          const src = uploaded.publicUrl || uploaded.src;
+          if (!src) throw new Error('上传成功，但服务器没有返回图片地址');
+          imageUrl = new URL(src, location.origin).href;
+          host.querySelector('#vo-url').value = imageUrl;
+        } catch (error) { result.textContent = '上传失败：' + error.message; return; }
+      }
+      try { const parsed = new URL(imageUrl); if (!/^https?:$/.test(parsed.protocol)) throw new Error(); }
+      catch (_) { alert('请选择图片或填写有效的图片链接'); return; }
       result.style.display = 'block';
       result.textContent = '正在创建阅图链接…';
       try {
