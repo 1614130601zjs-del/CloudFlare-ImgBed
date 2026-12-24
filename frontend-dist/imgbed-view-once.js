@@ -146,7 +146,7 @@
       }else if(unlimited){
         button.disabled=false;
         button.textContent=mode==='hold'?'按住查看':'再次查看';
-        showMessage('不限次数；按住显示，松开隐藏。');
+        showMessage('按住按钮查看图片，松开后自动隐藏。');
       }
     };
 
