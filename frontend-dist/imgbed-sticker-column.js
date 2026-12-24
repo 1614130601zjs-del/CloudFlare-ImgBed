@@ -13,8 +13,8 @@
 (function () {
   'use strict';
 
-  if (window.__IMGBED_STICKER_COLUMN_VERSION__ === '1.2') return;
-  window.__IMGBED_STICKER_COLUMN_VERSION__ = '1.2';
+  if (window.__IMGBED_STICKER_COLUMN_VERSION__ === '1.3') return;
+  window.__IMGBED_STICKER_COLUMN_VERSION__ = '1.3';
 
   const CFG_KEY = 'imgbed_sticker_column_cfg_v1';
 
@@ -151,6 +151,10 @@
           box-shadow: 0 20px 56px rgba(0,0,0,0.28); pointer-events: auto;
           border: 1px solid #e4e6ea;
         }
+        .fab { border:1px solid rgba(255,255,255,.22); transition:background .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease; }
+        .fab:hover { background:#343b46; box-shadow:0 12px 32px rgba(0,0,0,.28); }
+        .fab:active { transform:translateY(1px) scale(.97); }
+        .fab:focus-visible { outline:2px solid #8caeff; outline-offset:3px; }
         .panel.open { display: flex; }
         .hd { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; background:#f7f8fa; border-bottom:1px solid #e4e6ea; }
         .hd b { font-size: 13px; }
@@ -190,7 +194,10 @@
         :host([data-theme="dark"]) .item .del { color:#aeb7c5; }
         :host([data-theme="dark"]) .hint { color:#a4adbb; }
         :host([data-theme="dark"]) .foot { background:#1d232d; border-color:#343c49; }
-        :host([data-theme="dark"]) .fab { background:rgba(225,231,240,.94); color:#171b22; }
+        :host([data-theme="dark"]) .fab { background:rgba(225,231,240,.94); color:#171b22; border-color:rgba(255,255,255,.5); box-shadow:0 8px 24px rgba(0,0,0,.42); }
+        :host([data-theme="dark"]) .fab:hover { background:#fff; color:#10141a; box-shadow:0 12px 30px rgba(0,0,0,.5); }
+        :host([data-theme="dark"]) .fab:active { background:#d4dce8; }
+        :host([data-theme="dark"]) .fab:focus-visible { outline-color:#a9c5ff; }
       </style>
       <button class="fab" id="fab">🏷️ 表情包专栏</button>
       <div class="panel" id="panel">
