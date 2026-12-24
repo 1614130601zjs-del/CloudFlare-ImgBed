@@ -271,7 +271,6 @@
           coverImg.style.display='block';
           img.style.display='none';
         }else{
-          applyBlur(blur,img);
           img.style.display='none';
           coverImg.style.display='none';
         }
