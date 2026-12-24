@@ -1,8 +1,8 @@
 /* 工具箱：把散落的悬浮按钮收成一个入口。不改原功能和已保存数据，只隐藏原按钮并代为点击。 */
 (function () {
   'use strict';
-  if (window.__IMGBED_TOOLBOX_VERSION__ === '1.2') return;
-  window.__IMGBED_TOOLBOX_VERSION__ = '1.2';
+  if (window.__IMGBED_TOOLBOX_VERSION__ === '1.3') return;
+  window.__IMGBED_TOOLBOX_VERSION__ = '1.3';
 
   const svg = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const shadow = id => document.getElementById(id)?.shadowRoot?.getElementById('fab');
@@ -55,7 +55,7 @@
     button:hover{background:var(--toolbox-hover-bg);color:var(--toolbox-hover-color)}
     button:active{background:var(--toolbox-active-bg);transform:scale(.96)}
     button:focus-visible{outline:2px solid var(--imgbed-toolbox-focus,#86aaff);outline-offset:3px}
-    #main{width:46px;height:46px;border-radius:50%;margin-left:auto}
+    #main{width:46px;height:46px;border-radius:50%;margin-left:auto;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}#main.dragging{cursor:grabbing;transition:none;}
     #menu{display:flex;gap:6px;margin-bottom:8px}
     #menu[hidden]{display:none}
     #menu button{width:56px;height:56px;border-radius:14px}
@@ -68,7 +68,57 @@
       --toolbox-active-bg:var(--imgbed-toolbox-active-bg,#303a4a)}
   </style><button id="main" type="button" aria-label="工具箱"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></button><div id="menu" hidden style="display:none"></div>`;
   const menu = root.getElementById('menu');
-  root.getElementById('main').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; menu.style.display = menu.hidden ? 'none' : 'flex'; };
+  const main = root.getElementById('main');
+  const positionKey = 'imgbed-toolbox-position-v1';
+  let moved = false, pointerStart = null, dragOrigin = null;
+  try {
+    const saved = JSON.parse(localStorage.getItem(positionKey) || 'null');
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+      host.style.left = saved.x + 'px'; host.style.top = saved.y + 'px';
+      host.style.right = 'auto'; host.style.bottom = 'auto';
+    }
+  } catch {}
+  const clampPosition = (x, y) => ({
+    x: Math.max(8, Math.min(x, window.innerWidth - 54)),
+    y: Math.max(8, Math.min(y, window.innerHeight - 54))
+  });
+  main.addEventListener('pointerdown', e => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const rect = host.getBoundingClientRect();
+    pointerStart = { id:e.pointerId, x:e.clientX, y:e.clientY };
+    dragOrigin = { x:rect.left, y:rect.top };
+    moved = false;
+    main.setPointerCapture?.(e.pointerId);
+  });
+  main.addEventListener('pointermove', e => {
+    if (!pointerStart || e.pointerId !== pointerStart.id) return;
+    const dx=e.clientX-pointerStart.x, dy=e.clientY-pointerStart.y;
+    if (!moved && Math.hypot(dx,dy) < 7) return;
+    moved = true; main.classList.add('dragging');
+    const p=clampPosition(dragOrigin.x+dx,dragOrigin.y+dy);
+    host.style.left=p.x+'px'; host.style.top=p.y+'px';
+    host.style.right='auto'; host.style.bottom='auto';
+  });
+  const endDrag = e => {
+    if (!pointerStart || e.pointerId !== pointerStart.id) return;
+    if (moved) {
+      const r=host.getBoundingClientRect();
+      try { localStorage.setItem(positionKey, JSON.stringify({x:r.left,y:r.top})); } catch {}
+    }
+    pointerStart=null; dragOrigin=null;
+    main.classList.remove('dragging');
+  };
+  main.addEventListener('pointerup',endDrag);
+  main.addEventListener('pointercancel',endDrag);
+  main.addEventListener('click', e => {
+    e.stopPropagation();
+    if (moved) { moved=false; return; }
+    menu.hidden = !menu.hidden; menu.style.display = menu.hidden ? 'none' : 'flex';
+  });
+  window.addEventListener('resize', () => {
+    const r=host.getBoundingClientRect(), p=clampPosition(r.left,r.top);
+    if (host.style.left) { host.style.left=p.x+'px'; host.style.top=p.y+'px'; }
+  });
 
   // 按面板的实际状态收起，用户自己点过关闭也不会错位
   const closeAll = () => {
