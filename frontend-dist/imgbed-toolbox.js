@@ -1,8 +1,8 @@
 /* 工具箱：把散落的悬浮按钮收成一个入口。不改原功能和已保存数据，只隐藏原按钮并代为点击。 */
 (function () {
   'use strict';
-  if (window.__IMGBED_TOOLBOX_VERSION__ === '1.1') return;
-  window.__IMGBED_TOOLBOX_VERSION__ = '1.1';
+  if (window.__IMGBED_TOOLBOX_VERSION__ === '1.2') return;
+  window.__IMGBED_TOOLBOX_VERSION__ = '1.2';
 
   const svg = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const shadow = id => document.getElementById(id)?.shadowRoot?.getElementById('fab');
@@ -13,6 +13,8 @@
       icon: svg('<path d="M12 3a9 9 0 100 18c2 0 2-1.5 1.5-2.5s0-2.500 2-2.500H18a3 3 0 003-3c0-5.500-4-10-9-10z"/><path d="M7.5 11h.01M10 7.500h.01M15 7.500h.01"/>') },
     { name: '皮肤', find: () => shadow('ins-diy-studio-host'),
       icon: svg('<path d="M8 4L3 7.500l2.500 4L7 10.500V20h10v-9.500l1.500 1 2.500-4L16 4c-1 3-7 3-8 0z"/>') },
+    { name: '阅图', action: () => window.dispatchEvent(new Event('imgbed:open-view-once')),
+      icon: svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>') },
   ];
 
   function detectDarkTheme() {
@@ -64,7 +66,7 @@
       --toolbox-hover-bg:var(--imgbed-toolbox-hover-bg,#465267);
       --toolbox-hover-color:var(--imgbed-toolbox-hover-color,#fff);
       --toolbox-active-bg:var(--imgbed-toolbox-active-bg,#303a4a)}
-  </style><div id="menu" hidden></div>`;
+  </style><button id="main" type="button" aria-label="工具箱">▦</button><div id="menu" hidden></div>`;
   const menu = root.getElementById('menu');
   root.getElementById('main').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
 
@@ -80,6 +82,7 @@
     b.onclick = e => {
       e.stopPropagation();
       menu.hidden = true;
+      if (t.action) { t.action(); return; }
       closeAll();
       t.find()?.click();
     };
