@@ -31,7 +31,7 @@ export async function onRequestGet(context) {
     if (!/^[a-zA-Z0-9_-]{8,80}$/.test(id)) return json({ error: '分享链接无效' }, 400);
     const share = await readShare(getDatabase(context.env), id);
     if (!share || share.expiresAt < Date.now()) return json({ error: '分享已失效' }, 404);
-    return json({ ok: true, max: share.max, unlimited: share.max === null, used: share.max === null ? 0 : share.viewers.length, mode: share.mode, blur: ['light','medium','heavy','solid'].includes(share.blur) ? share.blur : 'heavy' });
+    return json({ ok: true, max: share.max, unlimited: share.max === null, used: share.max === null ? 0 : share.viewers.length, mode: share.mode, blur: ['light','medium','heavy','solid'].includes(share.blur) ? share.blur : 'heavy', title: typeof share.title === 'string' ? share.title : '', coverUrl: typeof share.coverUrl === 'string' ? share.coverUrl : '', coverBlur: ['light','medium','heavy','solid'].includes(share.coverBlur) ? share.coverBlur : 'heavy' });
 }
 
 export async function onRequestPost(context) {
@@ -51,6 +51,16 @@ export async function onRequestPost(context) {
         const max = unlimited ? null : (body.max == null || body.max === '' ? 1 : Number(body.max));
         const mode = body.mode === 'hold' ? 'hold' : 'timer';
         const blur = ['light', 'medium', 'heavy', 'solid'].includes(body.blur) ? body.blur : 'heavy';
+        const title = String(body.title || '').trim().slice(0, 60);
+        let coverUrl = '';
+        try {
+            if (body.coverUrl) {
+                const parsedCover = new URL(String(body.coverUrl));
+                if (!['http:', 'https:'].includes(parsedCover.protocol)) throw new Error();
+                coverUrl = parsedCover.href;
+            }
+        } catch (_) { return json({ error: '伪装封面链接无效' }, 400); }
+        const coverBlur = ['light', 'medium', 'heavy', 'solid'].includes(body.coverBlur) ? body.coverBlur : 'heavy';
         if (!unlimited && ![1, 3, 5, 10].includes(max)) return json({ error: '查看次数选项无效' }, 400);
         const id = crypto.randomUUID().replace(/-/g, '');
         const share = {
@@ -58,6 +68,9 @@ export async function onRequestPost(context) {
             max,
             mode,
             blur,
+            title,
+            coverUrl,
+            coverBlur,
             viewers: [],
             createdAt: Date.now(),
             expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
@@ -82,7 +95,7 @@ export async function onRequestPost(context) {
             share.lastViewedAt = Date.now();
             await db.putSetting(KEY_PREFIX + id, JSON.stringify(share));
         }
-        return json({ ok: true, url: share.url, mode: share.mode, blur: ['light','medium','heavy','solid'].includes(share.blur) ? share.blur : 'heavy', unlimited: share.max === null, remaining: share.max === null ? null : share.max - share.viewers.length });
+        return json({ ok: true, url: share.url, mode: share.mode, blur: ['light','medium','heavy','solid'].includes(share.blur) ? share.blur : 'heavy', coverUrl: typeof share.coverUrl === 'string' ? share.coverUrl : '', coverBlur: ['light','medium','heavy','solid'].includes(share.coverBlur) ? share.coverBlur : 'heavy', title: typeof share.title === 'string' ? share.title : '', unlimited: share.max === null, remaining: share.max === null ? null : share.max - share.viewers.length });
     }
 
     return json({ error: '不支持的操作' }, 400);
