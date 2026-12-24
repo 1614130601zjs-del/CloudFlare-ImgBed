@@ -278,7 +278,7 @@
         }else{
           applyBlur(blur,img);
           img.style.display='none';
-          if(blur==='solid')img.classList.add('vo-solid');
+          coverImg.style.display='none';
         }
         button.textContent=mode==='hold'?'按住查看':'点击查看 3 秒';
         button.style.display='inline-block';
