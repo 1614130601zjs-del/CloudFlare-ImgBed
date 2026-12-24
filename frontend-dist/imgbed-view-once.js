@@ -46,7 +46,7 @@
     host.querySelector('.vo-close').onclick = close;
     host.querySelector('#vo-cancel').onclick = close;
     host.addEventListener('click', e => { if (e.target === host) close(); });
-    host.querySelector('#vo-create').onclick = () => {
+    host.querySelector('#vo-create').onclick = async () => {
       let imageUrl = host.querySelector('#vo-url').value.trim();
       const file = host.querySelector('#vo-file').files[0];
       const result = host.querySelector('#vo-result');
