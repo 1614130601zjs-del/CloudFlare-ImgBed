@@ -96,91 +96,137 @@
     if (!/^[a-zA-Z0-9_-]{8,80}$/.test(id)) return;
     const host = document.createElement('div');
     host.id = 'imgbed-viewer-overlay';
-    host.innerHTML = `
+    host.innerHTML = \`
       <style>
         #imgbed-viewer-overlay{position:fixed;inset:0;z-index:2147483647;background:#101116;color:#f4f5f7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;font:14px system-ui,sans-serif}
         #imgbed-viewer-overlay .vo-image{max-width:100%;max-height:78vh;object-fit:contain;filter:blur(22px);opacity:.3;transition:filter .12s,opacity .12s;user-select:none;-webkit-user-drag:none}
         #imgbed-viewer-overlay .vo-image.revealed{filter:none;opacity:1}
-        #imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none}
+        #imgbed-viewer-overlay .vo-trigger{margin-top:22px;border:1px solid #697080;background:#252a34;color:#fff;border-radius:999px;padding:12px 24px;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
         #imgbed-viewer-overlay .vo-message{margin-top:12px;color:#aeb4c0;text-align:center}
       </style>
       <div style="font-size:18px;margin-bottom:18px">阅图</div>
       <div class="vo-message">正在检查分享状态…</div>
       <img class="vo-image" alt="阅后即隐图片" draggable="false" style="display:none">
-      <button class="vo-trigger" type="button" style="display:none"></button>`;
+      <button class="vo-trigger" type="button" style="display:none"></button>\`;
     document.body.appendChild(host);
-    const img=host.querySelector('img'), button=host.querySelector('button'), message=host.querySelector('.vo-message');
-    const showMessage = text => { message.textContent=text; };
-    const viewerKey = 'imgbed_viewer_' + id;
-    let viewerId = localStorage.getItem(viewerKey);
-    if (!viewerId) {
-      viewerId = (crypto.randomUUID ? crypto.randomUUID().replace(/-/g,'') : Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));
-      localStorage.setItem(viewerKey, viewerId);
-    }
-    fetch('/api/view-once?id=' + encodeURIComponent(id), { credentials:'same-origin', cache:'no-store' })
-      .then(async response => {
-        const payload = await response.json();
-        if (!response.ok || !payload.ok) throw new Error(payload.error || '分享已失效');
-        if (payload.used >= payload.max) throw new Error('这张图片的查看名额已用完');
-        host.dataset.mode = 'ready';
-        img.style.display='block'; button.style.display='inline-block';
-        button.textContent = payload.mode === 'hold' ? '按住查看' : '点击查看 3 秒';
-        showMessage(payload.max - payload.used + ' 个查看名额剩余。每个浏览器只能查看一次。');
-      })
-      .catch(error => { button.disabled=true; showMessage(error.message); });
 
-    let active=false, timer=null, pressed=false, consumed=false;
+    const img=host.querySelector('img');
+    const button=host.querySelector('button');
+    const message=host.querySelector('.vo-message');
+    const showMessage=text=>{message.textContent=text;};
+    const viewerKey='imgbed_viewer_'+id;
+    let viewerId=localStorage.getItem(viewerKey);
+    if(!viewerId){
+      viewerId=(crypto.randomUUID?crypto.randomUUID().replace(/-/g,''):Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2));
+      localStorage.setItem(viewerKey,viewerId);
+    }
+
+    let mode='hold';
+    let active=false;
+    let pressed=false;
+    let busy=false;
+    let consumed=false;
+    let timer=null;
+    let activePointerId=null;
+
     const hide=()=>{
-      active=false; img.classList.remove('revealed');
-      if(timer) clearTimeout(timer);
-      if(consumed){button.disabled=true;button.textContent='已查看';showMessage('本浏览器已查看，图片已隐藏。');}
+      active=false;
+      img.classList.remove('revealed');
+      if(timer){clearTimeout(timer);timer=null;}
+      if(consumed){
+        button.disabled=true;
+        button.textContent='已查看';
+        showMessage('本浏览器已查看，图片已隐藏。');
+      }
     };
+
     const reveal=async()=>{
-      if(active || consumed || button.disabled) return;
-      button.disabled=true;
-      try {
-        const response=await fetch('/api/view-once', {
-          method:'POST', credentials:'same-origin',
+      if(active||busy||consumed||button.disabled)return;
+      busy=true;
+      if(mode==='timer')button.disabled=true;
+      try{
+        const response=await fetch('/api/view-once',{
+          method:'POST',
+          credentials:'same-origin',
           headers:{'Content-Type':'application/json'},
           body:JSON.stringify({action:'reveal',id,viewerId})
         });
         const payload=await response.json();
-        if(!response.ok || !payload.ok) throw new Error(payload.error || '无法查看');
+        if(!response.ok||!payload.ok)throw new Error(payload.error||'无法查看');
         consumed=true;
+        const loaded=new Promise((resolve,reject)=>{
+          img.onload=resolve;
+          img.onerror=()=>reject(new Error('图片加载失败'));
+        });
         img.src=payload.url;
-        await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('图片加载失败'));});
-        if(host.dataset.mode !== 'ready') return;
-        if(payload.mode === 'hold' && !pressed) { hide(); return; }
-        active=true;img.classList.add('revealed');
-        if(payload.mode==='timer'){
+        if(!(img.complete&&img.naturalWidth>0))await loaded;
+        active=true;
+        img.classList.add('revealed');
+        if(mode==='hold'){
+          if(!pressed)hide();
+          else showMessage('松开手指即可隐藏图片。');
+        }else{
           button.textContent='已显示';
+          showMessage('图片将在 3 秒后自动隐藏。');
           timer=setTimeout(hide,3000);
-        } else {
-          button.disabled=false;
         }
-      } catch(error) {
-        button.disabled=false;
-        showMessage(error.message);
+      }catch(error){
+        if(!consumed){
+          button.disabled=false;
+          showMessage(error.message);
+        }else{
+          hide();
+          showMessage(error.message+'；本次查看名额已使用。');
+        }
+      }finally{
+        busy=false;
       }
     };
-    const initMode=async()=>{
-      try {
-        const response=await fetch('/api/view-once?id='+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store'});
+
+    fetch('/api/view-once?id='+encodeURIComponent(id),{credentials:'same-origin',cache:'no-store'})
+      .then(async response=>{
         const payload=await response.json();
-        if(!response.ok || !payload.ok) return;
-        if(payload.mode==='hold'){
-          button.addEventListener('pointerdown',e=>{e.preventDefault();pressed=true;reveal();});
-          ['pointerup','pointercancel','pointerleave','lostpointercapture'].forEach(type=>button.addEventListener(type,()=>{pressed=false;hide();}));
-        } else {
-          button.addEventListener('click',()=>reveal());
+        if(!response.ok||!payload.ok)throw new Error(payload.error||'分享已失效');
+        if(payload.used>=payload.max)throw new Error('这张图片的查看名额已用完');
+        mode=payload.mode==='timer'?'timer':'hold';
+        button.textContent=mode==='hold'?'按住查看':'点击查看 3 秒';
+        button.style.display='inline-block';
+        img.style.display='block';
+        showMessage((payload.max-payload.used)+' 个查看名额剩余。每个浏览器只能查看一次。');
+
+        if(mode==='hold'){
+          button.addEventListener('pointerdown',e=>{
+            if(consumed||busy||button.disabled)return;
+            e.preventDefault();
+            pressed=true;
+            activePointerId=e.pointerId;
+            try{button.setPointerCapture(e.pointerId);}catch(_){}
+            reveal();
+          });
+          const release=e=>{
+            if(activePointerId!==null&&e.pointerId!==activePointerId)return;
+            if(!pressed)return;
+            pressed=false;
+            activePointerId=null;
+            hide();
+          };
+          window.addEventListener('pointerup',release);
+          window.addEventListener('pointercancel',release);
+          button.addEventListener('lostpointercapture',()=>{
+            if(pressed){pressed=false;activePointerId=null;hide();}
+          });
+        }else{
+          button.addEventListener('click',reveal);
         }
-      } catch (_) {}
-    };
-    initMode();
+      })
+      .catch(error=>{
+        button.disabled=true;
+        showMessage(error.message);
+      });
+
     img.addEventListener('contextmenu',e=>e.preventDefault());
     img.addEventListener('dragstart',e=>e.preventDefault());
   }
-
   function checkShare() {
     const match=location.hash.match(/^#view-once=([a-zA-Z0-9_-]+)$/);
     if(!match)return;
