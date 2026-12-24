@@ -13,8 +13,8 @@
 (function () {
   'use strict';
 
-  if (window.__IMGBED_STICKER_COLUMN_VERSION__ === '1.1') return;
-  window.__IMGBED_STICKER_COLUMN_VERSION__ = '1.1';
+  if (window.__IMGBED_STICKER_COLUMN_VERSION__ === '1.2') return;
+  window.__IMGBED_STICKER_COLUMN_VERSION__ = '1.2';
 
   const CFG_KEY = 'imgbed_sticker_column_cfg_v1';
 
