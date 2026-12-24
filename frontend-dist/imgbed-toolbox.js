@@ -1,8 +1,8 @@
 /* 工具箱：把散落的悬浮按钮收成一个入口。不改原功能和已保存数据，只隐藏原按钮并代为点击。 */
 (function () {
   'use strict';
-  if (window.__IMGBED_TOOLBOX__) return;
-  window.__IMGBED_TOOLBOX__ = true;
+  if (window.__IMGBED_TOOLBOX_VERSION__ === '1.1') return;
+  window.__IMGBED_TOOLBOX_VERSION__ = '1.1';
 
   const svg = d => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const shadow = id => document.getElementById(id)?.shadowRoot?.getElementById('fab');
@@ -15,19 +15,56 @@
       icon: svg('<path d="M8 4L3 7.500l2.500 4L7 10.500V20h10v-9.500l1.500 1 2.500-4L16 4c-1 3-7 3-8 0z"/>') },
   ];
 
+  function detectDarkTheme() {
+    for (const el of [document.documentElement, document.body].filter(Boolean)) {
+      const marker = [el.className, el.getAttribute('data-theme'), el.getAttribute('data-color-scheme'), el.getAttribute('theme')].filter(Boolean).join(' ').toLowerCase();
+      if (/(^|[\s_-])(dark|night)([\s_-]|$)/.test(marker) || marker.includes('theme-dark')) return true;
+      if (/(^|[\s_-])(light|day)([\s_-]|$)/.test(marker) || marker.includes('theme-light')) return false;
+    }
+    for (const el of [document.querySelector('#app'), document.querySelector('main'), document.body].filter(Boolean)) {
+      const parts = getComputedStyle(el).backgroundColor.replace('rgba(','').replace('rgb(','').replace(')','').split(',');
+      if (parts.length < 3) continue;
+      const total = Number(parts[0]) + Number(parts[1]) + Number(parts[2]);
+      if (total < 330) return true;
+      if (total > 570) return false;
+    }
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
   const host = document.createElement('div');
   host.id = 'imgbed-toolbox-host';
+  const syncTheme = () => { host.dataset.theme = detectDarkTheme() ? 'dark' : 'light'; };
+  syncTheme();
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-    :host{position:fixed;right:16px;bottom:16px;z-index:2147483641}
-    button{border:1px solid #d9dce3;background:rgba(255,255,255,.94);color:#4a5263;cursor:pointer;font:12px sans-serif;
-      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+    :host{position:fixed;right:16px;bottom:16px;z-index:2147483641;
+      --toolbox-bg:var(--imgbed-toolbox-bg,rgba(255,255,255,.94));
+      --toolbox-color:var(--imgbed-toolbox-color,#424b5b);
+      --toolbox-border:var(--imgbed-toolbox-border,rgba(145,153,168,.42));
+      --toolbox-shadow:var(--imgbed-toolbox-shadow,0 5px 20px rgba(25,32,45,.18));
+      --toolbox-hover-bg:var(--imgbed-toolbox-hover-bg,#fff);
+      --toolbox-hover-color:var(--imgbed-toolbox-hover-color,#202735);
+      --toolbox-active-bg:var(--imgbed-toolbox-active-bg,#e9edf3)}
+    button{border:1px solid var(--toolbox-border);background:var(--toolbox-bg);color:var(--toolbox-color);
+      box-shadow:var(--toolbox-shadow);cursor:pointer;font:12px sans-serif;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+      backdrop-filter:blur(16px) saturate(150%);-webkit-backdrop-filter:blur(16px) saturate(150%);
+      transition:background .18s ease,color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+    button:hover{background:var(--toolbox-hover-bg);color:var(--toolbox-hover-color)}
+    button:active{background:var(--toolbox-active-bg);transform:scale(.96)}
+    button:focus-visible{outline:2px solid var(--imgbed-toolbox-focus,#86aaff);outline-offset:3px}
     #main{width:46px;height:46px;border-radius:50%;margin-left:auto}
     #menu{display:flex;gap:6px;margin-bottom:8px}
     #menu[hidden]{display:none}
     #menu button{width:56px;height:56px;border-radius:14px}
-  </style><div id="menu" hidden></div>
-  <button id="main" title="工具箱" aria-label="工具箱">${svg('<rect x="4" y="4" width="6" height="6" rx="1.500"/><rect x="14" y="4" width="6" height="6" rx="1.500"/><rect x="4" y="14" width="6" height="6" rx="1.500"/><rect x="14" y="14" width="6" height="6" rx="1.500"/>')}</button>`;
+    :host([data-theme='dark']){--toolbox-bg:var(--imgbed-toolbox-bg,rgba(35,42,53,.94));
+      --toolbox-color:var(--imgbed-toolbox-color,#e8edf5);
+      --toolbox-border:var(--imgbed-toolbox-border,rgba(145,158,180,.38));
+      --toolbox-shadow:var(--imgbed-toolbox-shadow,0 7px 24px rgba(0,0,0,.42));
+      --toolbox-hover-bg:var(--imgbed-toolbox-hover-bg,#465267);
+      --toolbox-hover-color:var(--imgbed-toolbox-hover-color,#fff);
+      --toolbox-active-bg:var(--imgbed-toolbox-active-bg,#303a4a)}
+  </style><div id="menu" hidden></div>`;
   const menu = root.getElementById('menu');
   root.getElementById('main').onclick = e => { e.stopPropagation(); menu.hidden = !menu.hidden; };
 
@@ -56,6 +93,10 @@
   });
   const start = () => {
     document.body.appendChild(host);
+    syncTheme();
+    const themeObserver = new MutationObserver(syncTheme);
+    [document.documentElement, document.body].filter(Boolean).forEach(el => themeObserver.observe(el, { attributes:true, attributeFilter:['class','data-theme','data-color-scheme','theme','style'] }));
+    if (window.matchMedia) { const mq = window.matchMedia('(prefers-color-scheme: dark)'); if (mq.addEventListener) mq.addEventListener('change', syncTheme); else if (mq.addListener) mq.addListener(syncTheme); }
     hide();
     new MutationObserver(hide).observe(document.body, { childList: true });
     let n = 0;
